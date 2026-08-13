@@ -1,13 +1,4 @@
-﻿"""应用主入口。
-
-使用新的工程规范：
-- 日志工厂
-- 异常工厂
-- 配置工厂
-- 缓存工厂
-- 认证模块
-- 工具注册
-"""
+﻿"""应用主入口。"""
 
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -28,6 +19,7 @@ from .api.agent_api import router as agent_router
 from .api.auth_api import router as auth_router
 from .api.monitor_api import router as monitor_router
 from .api.advanced_api import router as advanced_router
+from .api.evaluation_api import router as evaluation_router
 
 
 # 初始化日志
@@ -75,11 +67,7 @@ async def lifespan(app: FastAPI):
 
 
 def create_app() -> FastAPI:
-    """创建FastAPI应用。
-    
-    Returns:
-        FastAPI实例
-    """
+    """创建FastAPI应用。"""
     app = FastAPI(
         title="智能学业问答系统",
         description="基于RAG的高校智能学业问答系统",
@@ -102,20 +90,14 @@ def create_app() -> FastAPI:
     register_rate_limit(app)
     
     # 注册路由
-    # 监控路由（无需认证）
     app.include_router(monitor_router)
-    
-    # 认证路由
     app.include_router(auth_router)
-    
-    # 业务路由
     app.include_router(conversation_router)
     app.include_router(feedback_router)
     app.include_router(knowledge_base_router)
     app.include_router(agent_router)
-    
-    # 高级功能路由
     app.include_router(advanced_router)
+    app.include_router(evaluation_router)
     
     logger.info("FastAPI应用创建完成")
     
