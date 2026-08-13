@@ -15,6 +15,7 @@ from fastapi import FastAPI
 from .core import LoggerFactory, ConfigFactory, get_logger, DatabaseFactory
 from .middleware import register_exception_handlers, register_request_logging
 from .api.conversation_api import router as conversation_router
+from .api.feedback_api import router as feedback_router
 
 
 # 初始化日志
@@ -72,6 +73,7 @@ def create_app() -> FastAPI:
     
     # 注册路由
     app.include_router(conversation_router)
+    app.include_router(feedback_router)
     
     logger.info("FastAPI应用创建完成")
     
