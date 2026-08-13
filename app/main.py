@@ -27,6 +27,7 @@ from .api.knowledge_base_api import router as knowledge_base_router
 from .api.agent_api import router as agent_router
 from .api.auth_api import router as auth_router
 from .api.monitor_api import router as monitor_router
+from .api.advanced_api import router as advanced_router
 
 
 # 初始化日志
@@ -112,6 +113,9 @@ def create_app() -> FastAPI:
     app.include_router(feedback_router)
     app.include_router(knowledge_base_router)
     app.include_router(agent_router)
+    
+    # 高级功能路由
+    app.include_router(advanced_router)
     
     logger.info("FastAPI应用创建完成")
     
