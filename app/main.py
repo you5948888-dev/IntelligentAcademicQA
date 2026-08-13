@@ -12,8 +12,9 @@ from pathlib import Path
 import uvicorn
 from fastapi import FastAPI
 
-from .core import LoggerFactory, ConfigFactory, get_logger
+from .core import LoggerFactory, ConfigFactory, get_logger, DatabaseFactory
 from .middleware import register_exception_handlers, register_request_logging
+from .api.conversation_api import router as conversation_router
 
 
 # 初始化日志
@@ -38,10 +39,17 @@ async def lifespan(app: FastAPI):
     logs_dir = Path(config.get("logging.dir", "logs"))
     logs_dir.mkdir(parents=True, exist_ok=True)
     
+    # 初始化数据库
+    database_url = config.get("database.url", "sqlite:///data/app.db")
+    DatabaseFactory.initialize(database_url)
+    DatabaseFactory.create_tables()
+    
     logger.info("应用启动完成")
     
     yield
     
+    # 关闭数据库连接
+    DatabaseFactory.close()
     logger.info("应用关闭中...")
 
 
@@ -63,7 +71,7 @@ def create_app() -> FastAPI:
     register_request_logging(app)
     
     # 注册路由
-    # TODO: 注册API路由
+    app.include_router(conversation_router)
     
     logger.info("FastAPI应用创建完成")
     
