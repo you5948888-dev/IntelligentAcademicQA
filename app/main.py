@@ -6,6 +6,7 @@
 - 配置工厂
 - 缓存工厂
 - 认证模块
+- 工具注册
 """
 
 from contextlib import asynccontextmanager
@@ -19,6 +20,7 @@ from .core import LoggerFactory, ConfigFactory, get_logger, DatabaseFactory
 from .core.cache import CacheFactory
 from .middleware import register_exception_handlers, register_request_logging
 from .middleware.rate_limit import register_rate_limit
+from .tools import register_builtin_tools
 from .api.conversation_api import router as conversation_router
 from .api.feedback_api import router as feedback_router
 from .api.knowledge_base_api import router as knowledge_base_router
@@ -56,6 +58,9 @@ async def lifespan(app: FastAPI):
     
     # 初始化缓存
     CacheFactory.get_cache()
+    
+    # 注册内置工具
+    register_builtin_tools()
     
     logger.info("应用启动完成")
     

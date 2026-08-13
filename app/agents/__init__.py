@@ -8,11 +8,13 @@
 - 审核智能体（ReviewerAgent）
 - 智能体协调器（AgentCoordinator）
 - 智能体路由器（AgentRouter）
+- Function Calling智能体（FunctionCallingAgent）
 """
 
 from .base_agent import BaseAgent, AgentRole, QAAgent, DocAnalyzerAgent, RecommenderAgent, ReviewerAgent
 from .coordinator import AgentCoordinator, get_coordinator
 from .router import AgentRouter
+from .function_calling_agent import FunctionCallingAgent, run_function_calling_agent
 
 __all__ = [
     "BaseAgent",
@@ -24,4 +26,6 @@ __all__ = [
     "AgentCoordinator",
     "get_coordinator",
     "AgentRouter",
+    "FunctionCallingAgent",
+    "run_function_calling_agent",
 ]
