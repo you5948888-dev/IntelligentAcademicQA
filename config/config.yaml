@@ -1,0 +1,122 @@
+﻿# ============================================================
+# 智能学业问答系统 - 应用配置文件
+# ============================================================
+
+# ---- 服务器配置 ----
+server:
+  host: "127.0.0.1"
+  port: 8089
+  workers: 1
+  reload: false
+
+# ---- 大语言模型配置 ----
+llm:
+  provider: "tongyi"
+  model: "qwen-turbo"
+  api_key: ""  # 从环境变量 TONGYI_API_KEY 获取
+  temperature: 0.3
+  max_tokens: 2048
+  streaming: true
+
+# ---- Embedding 向量模型配置 ----
+embedding:
+  model_dir: "bge-base-zh-v1.5"
+  device: "auto"
+  normalize_embeddings: true
+  query_instruction: "为这个句子生成表示以用于检索相关文章："
+
+# ---- Reranker 重排模型配置 ----
+reranker:
+  model_dir: "bge-reranker-base"
+  device: "auto"
+  enabled: true
+  fallback_to_lexical: true
+
+# ---- 向量库配置 ----
+vectorstore:
+  type: "chroma"
+  persist_directory: "vectorstore"
+  collection_name: "academic_qa"
+
+# ---- 数据库配置 ----
+database:
+  url: "sqlite:///data/app.db"
+  echo: false
+
+# ---- 日志配置 ----
+logging:
+  level: "INFO"
+  dir: "logs"
+  enable_console: true
+  enable_file: true
+  enable_json: false
+  max_bytes: 10485760  # 10MB
+  backup_count: 5
+
+# ---- 文档切块配置 ----
+chunking:
+  text:
+    chunk_size: 600
+    chunk_overlap: 120
+    separators:
+      - "\n\n"
+      - "\n"
+      - "。"
+      - "，"
+      - "；"
+      - "："
+      - " "
+      - ""
+  markdown:
+    chunk_size: 700
+    chunk_overlap: 120
+    headers:
+      - { level: "#", name: "h1" }
+      - { level: "##", name: "h2" }
+      - { level: "###", name: "h3" }
+
+# ---- 检索策略默认参数 ----
+retrieval:
+  search_type: "hybrid"
+  top_k: 6
+  multi_query: true
+  hyde: true
+  rerank: true
+  base_k: 4
+  min_chunk_length: 15
+
+# ---- 混合检索权重 ----
+hybrid_search:
+  vector_weight: 0.6
+  bm25_weight: 0.3
+  lexical_weight: 0.1
+  metadata_boost: 0.15
+
+# ---- 缓存配置 ----
+cache:
+  enabled: true
+  max_query_cache: 200
+  max_intent_cache: 200
+  max_multi_query_cache: 200
+  max_hyde_cache: 200
+
+# ---- 知识库目录配置 ----
+paths:
+  knowledge_base: "knowledge_base"
+  uploads: "knowledge_base/uploads"
+  vectorstore: "vectorstore"
+  embedding_model: "bge-base-zh-v1.5"
+  reranker_model: "bge-reranker-base"
+  converted_docs: ".cache/converted_docs"
+  data: "data"
+
+# ---- 支持的文档格式 ----
+supported_extensions:
+  - ".pdf"
+  - ".txt"
+  - ".md"
+  - ".markdown"
+  - ".doc"
+  - ".docx"
+  - ".xls"
+  - ".xlsx"

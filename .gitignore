@@ -1,84 +1,39 @@
-# ============================================================
-# 智能学业问答系统 - Git 忽略规则
-# ============================================================
-
-# ---- Python ----
+﻿# Python
 __pycache__/
 *.py[cod]
 *$py.class
 *.so
+.Python
+venv/
+env/
 *.egg-info/
-*.egg
 dist/
 build/
-.eggs/
 
-# ---- 虚拟环境 ----
-venv/
-.venv/
-env/
-ENV/
-*env/
-
-# ---- 环境变量（含密钥，禁止提交）----
-.env
-.env.local
-.env.production
-.env.*.local
-
-# ---- 向量库与缓存（运行时生成，体积大）----
-vectorstore/
-.cache/
-*.sqlite3
-*.db
-
-# ---- 大模型权重文件（体积大，通过其他方式分发）----
-*.bin
-*.safetensors
-*.pt
-*.pth
-*.onnx
-*.gguf
-
-# ---- 模型目录（保留目录结构，忽略权重文件）----
-bge-base-zh-v1.5/*.bin
-bge-base-zh-v1.5/*.safetensors
-bge-base-zh-v1.5/*.pt
-bge-base-zh-v1.5/*.pth
-bge-reranker-base/*.bin
-bge-reranker-base/*.safetensors
-bge-reranker-base/*.pt
-bge-reranker-base/*.pth
-
-# ---- IDE 配置 ----
+# IDE
 .idea/
 .vscode/
 *.swp
 *.swo
-*~
 
-# ---- 操作系统文件 ----
+# Environment
+.env
+.env.local
+
+# Data
+data/
+logs/
+*.db
+*.sqlite
+
+# Cache
+.cache/
+*.cache
+
+# Models (large files)
+bge-base-zh-v1.5/
+bge-reranker-base/
+
+# OS
 .DS_Store
 Thumbs.db
-desktop.ini
-ehthumbs.db
-
-# ---- 临时文件 ----
-*.tmp
-*.temp
-*.log
-
-# ---- 知识库上传文件（运行时生成）----
-knowledge_base/uploads/
-
-# ---- 论文渲染产物（体积大，非源码）----
-docs/rendered_*/
-docs/page_field_test_render/
-docs/*.docx
-docs/*.doc
-
-# ---- 压缩包 ----
-*.zip
-*.rar
-*.7z
-*.tar.gz
