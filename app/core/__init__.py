@@ -5,6 +5,7 @@
 - 异常工厂（ExceptionFactory）
 - 配置工厂（ConfigFactory）
 - 数据库工厂（DatabaseFactory）
+- LLM工厂（LLMFactory）
 """
 
 from .logger import LoggerFactory, get_logger
@@ -24,6 +25,7 @@ from .exceptions import (
 )
 from .config import ConfigFactory, get_config, get_config_section
 from .database import DatabaseFactory, get_db_session, init_database, Base
+from .llm_factory import LLMFactory, get_llm, BaseLLM, LLMProvider
 
 __all__ = [
     # 日志
@@ -51,4 +53,9 @@ __all__ = [
     "get_db_session",
     "init_database",
     "Base",
+    # LLM
+    "LLMFactory",
+    "get_llm",
+    "BaseLLM",
+    "LLMProvider",
 ]
