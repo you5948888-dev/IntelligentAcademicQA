@@ -43,15 +43,47 @@ database:
   url: "sqlite:///data/app.db"
   echo: false
 
+# ---- 认证配置 ----
+auth:
+  secret_key: "your-secret-key-change-in-production"  # 生产环境请修改
+  algorithm: "HS256"
+  expire_minutes: 60
+
 # ---- 多智能体配置 ----
 multi_agent:
-  enabled: true                    # 是否启用多智能体
-  mode: "auto"                     # auto/always/never
-  complexity_threshold: 0.6        # 复杂度阈值（0-1）
-  enabled_agents:                  # 启用的智能体列表
-    - qa                           # 问答智能体（必选）
-    - reviewer                     # 审核智能体
-    - recommender                  # 推荐智能体
+  enabled: true
+  mode: "auto"
+  complexity_threshold: 0.6
+  enabled_agents:
+    - qa
+    - reviewer
+    - recommender
+
+# ---- 缓存配置 ----
+cache:
+  enabled: true
+  redis_url: ""  # 留空使用内存缓存，设置为 redis://localhost:6379/0 使用Redis
+  max_size: 1000
+  max_query_cache: 200
+  max_intent_cache: 200
+  max_multi_query_cache: 200
+  max_hyde_cache: 200
+
+# ---- 限流配置 ----
+rate_limit:
+  enabled: true
+  default_limit: 100
+  default_window: 60
+  path_limits:
+    "/api/auth/login":
+      limit: 5
+      window: 60
+    "/api/auth/register":
+      limit: 3
+      window: 60
+    "/chat/stream":
+      limit: 20
+      window: 60
 
 # ---- 日志配置 ----
 logging:
@@ -101,14 +133,6 @@ hybrid_search:
   bm25_weight: 0.3
   lexical_weight: 0.1
   metadata_boost: 0.15
-
-# ---- 缓存配置 ----
-cache:
-  enabled: true
-  max_query_cache: 200
-  max_intent_cache: 200
-  max_multi_query_cache: 200
-  max_hyde_cache: 200
 
 # ---- 知识库目录配置 ----
 paths:

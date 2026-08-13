@@ -1,0 +1,132 @@
+﻿"""健康检查和监控API。"""
+
+import time
+import psutil
+from datetime import datetime
+from typing import Dict, Any
+
+from fastapi import APIRouter
+
+from ..core import get_logger, get_config
+from ..core.cache import CacheFactory
+from ..core.database import DatabaseFactory
+
+logger = get_logger(__name__)
+
+router = APIRouter(tags=["系统监控"])
+
+# 服务启动时间
+START_TIME = time.time()
+
+
+@router.get("/health", summary="健康检查")
+async def health_check():
+    """健康检查接口。
+    
+    用于负载均衡器和监控系统检查服务状态。
+    """
+    try:
+        # 检查数据库
+        db_status = "healthy"
+        try:
+            with DatabaseFactory.session_scope() as session:
+                session.execute("SELECT 1")
+        except Exception as e:
+            db_status = f"unhealthy: {e}"
+        
+        # 检查缓存
+        cache_status = "healthy"
+        try:
+            cache = CacheFactory.get_cache()
+            cache.set("health_check", "ok", ttl=10)
+            if cache.get("health_check") != "ok":
+                cache_status = "unhealthy: read/write failed"
+        except Exception as e:
+            cache_status = f"unhealthy: {e}"
+        
+        # 整体状态
+        is_healthy = db_status == "healthy" and cache_status == "healthy"
+        
+        return {
+            "status": "healthy" if is_healthy else "unhealthy",
+            "timestamp": datetime.utcnow().isoformat(),
+            "uptime": int(time.time() - START_TIME),
+            "checks": {
+                "database": db_status,
+                "cache": cache_status,
+            }
+        }
+    except Exception as e:
+        logger.error(f"健康检查失败: {e}")
+        return {
+            "status": "unhealthy",
+            "error": str(e),
+        }
+
+
+@router.get("/metrics", summary="系统指标")
+async def metrics():
+    """系统指标接口。
+    
+    返回系统运行指标，可用于监控。
+    """
+    try:
+        # 系统指标
+        cpu_percent = psutil.cpu_percent(interval=0.1)
+        memory = psutil.virtual_memory()
+        disk = psutil.disk_usage("/")
+        
+        # 缓存统计
+        cache_stats = {}
+        try:
+            cache = CacheFactory.get_cache()
+            cache_stats = cache.get_stats()
+        except Exception:
+            pass
+        
+        return {
+            "timestamp": datetime.utcnow().isoformat(),
+            "uptime": int(time.time() - START_TIME),
+            "system": {
+                "cpu_percent": cpu_percent,
+                "memory": {
+                    "total": memory.total,
+                    "available": memory.available,
+                    "percent": memory.percent,
+                    "used": memory.used,
+                },
+                "disk": {
+                    "total": disk.total,
+                    "used": disk.used,
+                    "free": disk.free,
+                    "percent": disk.percent,
+                },
+            },
+            "cache": cache_stats,
+        }
+    except Exception as e:
+        logger.error(f"获取指标失败: {e}")
+        return {"error": str(e)}
+
+
+@router.get("/info", summary="系统信息")
+async def system_info():
+    """系统信息接口。"""
+    return {
+        "name": "智能学业问答系统",
+        "version": "1.0.0",
+        "python": "3.10+",
+        "framework": "FastAPI",
+        "features": [
+            "RAG问答",
+            "混合检索",
+            "多智能体",
+            "对话管理",
+            "知识库管理",
+        ],
+        "config": {
+            "llm_provider": get_config("llm.provider", "tongyi"),
+            "multi_agent_enabled": get_config("multi_agent.enabled", False),
+            "cache_enabled": get_config("cache.enabled", True),
+        },
+    }

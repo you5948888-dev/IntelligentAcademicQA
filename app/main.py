@@ -4,6 +4,8 @@
 - 日志工厂
 - 异常工厂
 - 配置工厂
+- 缓存工厂
+- 认证模块
 """
 
 from contextlib import asynccontextmanager
@@ -11,13 +13,18 @@ from pathlib import Path
 
 import uvicorn
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from .core import LoggerFactory, ConfigFactory, get_logger, DatabaseFactory
+from .core.cache import CacheFactory
 from .middleware import register_exception_handlers, register_request_logging
+from .middleware.rate_limit import register_rate_limit
 from .api.conversation_api import router as conversation_router
 from .api.feedback_api import router as feedback_router
 from .api.knowledge_base_api import router as knowledge_base_router
 from .api.agent_api import router as agent_router
+from .api.auth_api import router as auth_router
+from .api.monitor_api import router as monitor_router
 
 
 # 初始化日志
@@ -47,12 +54,17 @@ async def lifespan(app: FastAPI):
     DatabaseFactory.initialize(database_url)
     DatabaseFactory.create_tables()
     
+    # 初始化缓存
+    CacheFactory.get_cache()
+    
     logger.info("应用启动完成")
     
     yield
     
-    # 关闭数据库连接
+    # 清理资源
     DatabaseFactory.close()
+    CacheFactory.reset()
+    
     logger.info("应用关闭中...")
 
 
@@ -69,11 +81,28 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
     
+    # CORS中间件
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+    
     # 注册中间件
     register_exception_handlers(app)
     register_request_logging(app)
+    register_rate_limit(app)
     
     # 注册路由
+    # 监控路由（无需认证）
+    app.include_router(monitor_router)
+    
+    # 认证路由
+    app.include_router(auth_router)
+    
+    # 业务路由
     app.include_router(conversation_router)
     app.include_router(feedback_router)
     app.include_router(knowledge_base_router)
