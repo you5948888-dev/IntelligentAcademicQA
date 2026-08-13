@@ -1,43 +1,58 @@
-# ============================================================
-# 智能学业问答系统 - Docker Compose 编排
-# ============================================================
-# 启动：docker compose up -d
-# 停止：docker compose down
-# 查看日志：docker compose logs -f
-# ============================================================
+﻿# Docker Compose配置
 
-version: "3.8"
+version: '3.8'
 
 services:
-  academic-qa:
+  # 主应用
+  app:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: academic-qa
-    restart: unless-stopped
     ports:
       - "8089:8089"
-    env_file:
-      - .env
     volumes:
-      # 持久化向量库，避免容器重建后丢失索引
-      - ./vectorstore:/app/vectorstore
-      # 持久化知识库，方便在容器外维护文档
+      - ./data:/app/data
+      - ./logs:/app/logs
       - ./knowledge_base:/app/knowledge_base
-      # 持久化缓存目录
-      - ./.cache:/app/.cache
-      # 挂载本地模型目录（避免镜像过大）
-      - ./bge-base-zh-v1.5:/app/bge-base-zh-v1.5:ro
-      - ./bge-reranker-base:/app/bge-reranker-base:ro
+      - ./vectorstore:/app/vectorstore
     environment:
       - TONGYI_API_KEY=${TONGYI_API_KEY}
-    deploy:
-      resources:
-        limits:
-          memory: 8G
-    networks:
-      - academic-qa-net
+      - DATABASE_URL=sqlite:///data/app.db
+    depends_on:
+      - redis
+    restart: unless-stopped
 
-networks:
-  academic-qa-net:
-    driver: bridge
+  # Redis缓存
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    restart: unless-stopped
+
+  # Prometheus监控
+  prometheus:
+    image: prom/prometheus:latest
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus_data:/prometheus
+    restart: unless-stopped
+
+  # Grafana可视化
+  grafana:
+    image: grafana/grafana:latest
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+    volumes:
+      - grafana_data:/var/lib/grafana
+    restart: unless-stopped
+
+volumes:
+  redis_data:
+  prometheus_data:
+  grafana_data:
