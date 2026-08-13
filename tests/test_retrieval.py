@@ -1,0 +1,179 @@
+﻿"""检索模块测试。"""
+
+import pytest
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent.parent))
+
+from app.retrieval import (
+    BM25Retriever,
+    HybridRetriever,
+    QueryRewriter,
+    ContextCompressor,
+    RetrievalResult,
+)
+
+
+class TestBM25Retriever:
+    """BM25检索器测试。"""
+    
+    def setup_method(self):
+        """测试前准备。"""
+        self.retriever = BM25Retriever()
+        
+        # 构建测试索引
+        documents = [
+            ("doc1", "人工智能专业毕业学分要求为160学分"),
+            ("doc2", "计算机科学与技术专业培养方案"),
+            ("doc3", "奖学金申请条件包括成绩优秀"),
+            ("doc4", "人工智能专业主要课程包括机器学习"),
+        ]
+        self.retriever.build_index(documents)
+    
+    def test_build_index(self):
+        """测试构建索引。"""
+        assert self.retriever.doc_count == 4
+        assert len(self.retriever.idf) > 0
+    
+    def test_search(self):
+        """测试检索。"""
+        results = self.retriever.search("人工智能专业", top_k=2)
+        
+        assert len(results) > 0
+        assert results[0].source in ["doc1", "doc4"]
+    
+    def test_tokenize(self):
+        """测试分词。"""
+        tokens = self.retriever._tokenize("人工智能专业")
+        
+        assert "人工" in tokens
+        assert "智能" in tokens
+        assert "人工智" in tokens or "智能专" in tokens
+    
+    def test_search_no_results(self):
+        """测试无结果检索。"""
+        results = self.retriever.search("完全无关的查询xyz", top_k=5)
+        
+        # 应该返回空或低分结果
+        assert len(results) == 0 or all(r.score < 0.1 for r in results)
+
+
+class TestHybridRetriever:
+    """混合检索器测试。"""
+    
+    def setup_method(self):
+        """测试前准备。"""
+        self.retriever = HybridRetriever(
+            vector_weight=0.6,
+            bm25_weight=0.3,
+            lexical_weight=0.1,
+        )
+        
+        documents = [
+            ("doc1", "人工智能专业毕业学分要求"),
+            ("doc2", "计算机专业培养方案"),
+        ]
+        self.retriever.build_index(documents)
+    
+    def test_search_without_vector(self):
+        """测试无向量检索。"""
+        results = self.retriever.search("人工智能", top_k=2)
+        
+        assert len(results) > 0
+    
+    def test_search_with_vector(self):
+        """测试带向量检索。"""
+        vector_results = [
+            RetrievalResult(
+                content="人工智能专业",
+                score=0.9,
+                source="doc1",
+            )
+        ]
+        
+        results = self.retriever.search(
+            "人工智能",
+            vector_results=vector_results,
+            top_k=2,
+        )
+        
+        assert len(results) > 0
+        # 向量检索的结果应该有较高分数
+        assert any(r.source == "doc1" for r in results)
+
+
+class TestQueryRewriter:
+    """查询改写器测试。"""
+    
+    def setup_method(self):
+        """测试前准备。"""
+        self.rewriter = QueryRewriter()
+    
+    def test_expand_query(self):
+        """测试扩展查询。"""
+        queries = self.rewriter.rewrite("学分要求", method="expand")
+        
+        assert len(queries) > 0
+        assert "学分要求" in queries
+    
+    def test_synonym替换(self):
+        """测试同义词替换。"""
+        queries = self.rewriter.rewrite("课程要求", method="synonym")
+        
+        assert len(queries) > 0
+    
+    def test_reduce_query(self):
+        """测试精简查询。"""
+        queries = self.rewriter.rewrite("我想知道人工智能专业的学分要求是什么", method="reduce")
+        
+        assert len(queries) > 0
+    
+    def test_generate_multi_queries(self):
+        """测试生成多查询。"""
+        queries = self.rewriter.generate_multi_queries("学分要求", num=3)
+        
+        assert len(queries) <= 3
+        assert len(queries) > 0
+
+
+class TestContextCompressor:
+    """上下文压缩器测试。"""
+    
+    def setup_method(self):
+        """测试前准备。"""
+        self.compressor = ContextCompressor()
+    
+    def test_compress(self):
+        """测试压缩。"""
+        results = [
+            RetrievalResult(content="人工智能专业学分要求160", score=0.9, source="doc1"),
+            RetrievalResult(content="人工智能专业学分要求160", score=0.8, source="doc2"),  # 重复
+            RetrievalResult(content="计算机专业培养方案", score=0.7, source="doc3"),
+        ]
+        
+        compressed = self.compressor.compress(results, "人工智能", max_tokens=100)
+        
+        # 应该去重
+        assert len(compressed) < len(results)
+    
+    def test_compress_empty(self):
+        """测试空压缩。"""
+        compressed = self.compressor.compress([], "查询", max_tokens=100)
+        
+        assert len(compressed) == 0
+    
+    def test_deduplicate(self):
+        """测试去重。"""
+        results = [
+            RetrievalResult(content="相同内容测试", score=0.9, source="doc1"),
+            RetrievalResult(content="相同内容测试", score=0.8, source="doc2"),
+        ]
+        
+        unique = self.compressor._deduplicate(results)
+        
+        assert len(unique) == 1
+
+
+if __name__ == "__main__":
+    pytest.main([__file__, "-v"])
