@@ -1,0 +1,116 @@
+# ============================================================
+# 智能学业问答系统 - 应用配置文件
+# ============================================================
+# 本文件集中管理系统运行参数，可通过 PyYAML 加载后覆盖代码默认值。
+# ============================================================
+
+# ---- 服务配置 ----
+server:
+  host: "127.0.0.1"          # 监听地址，生产环境建议 0.0.0.0
+  port: 8089                  # 监听端口
+  workers: 1                  # Uvicorn worker 数量
+  reload: false               # 是否开启热重载（仅开发环境）
+
+# ---- 大语言模型配置 ----
+llm:
+  provider: "tongyi"          # LLM 提供商
+  model: "qwen-turbo"         # 模型名称
+  temperature: 0.3            # 生成温度，越低越确定
+  max_tokens: 2048            # 单次生成最大 token 数
+  streaming: true             # 是否流式输出
+
+# ---- Embedding 向量模型配置 ----
+embedding:
+  model_dir: "bge-base-zh-v1.5"       # 本地模型目录
+  device: "auto"                       # auto / cpu / cuda
+  normalize_embeddings: true           # 是否归一化向量
+  query_instruction: "为这个句子生成表示以用于检索相关文章："
+
+# ---- Reranker 重排模型配置 ----
+reranker:
+  model_dir: "bge-reranker-base"      # 本地模型目录
+  device: "auto"                       # auto / cpu / cuda
+  enabled: true                        # 是否启用重排
+  fallback_to_lexical: true            # 模型不可用时退化为关键词重合排序
+
+# ---- 向量库配置 ----
+vectorstore:
+  type: "chroma"                       # 向量库类型
+  persist_directory: "vectorstore"     # 持久化目录
+  collection_name: "academic_qa"       # 集合名称
+
+# ---- 文档切块配置 ----
+chunking:
+  # 通用文本切块
+  text:
+    chunk_size: 600                    # 每块最大字符数
+    chunk_overlap: 120                 # 相邻块重叠字符数
+    separators:
+      - "\n\n"
+      - "\n"
+      - "。"
+      - "！"
+      - "？"
+      - "；"
+      - "，"
+      - " "
+      - ""
+  # Markdown 文档切块
+  markdown:
+    chunk_size: 700
+    chunk_overlap: 120
+    headers:
+      - { level: "#", name: "h1" }
+      - { level: "##", name: "h2" }
+      - { level: "###", name: "h3" }
+
+# ---- 检索策略默认参数 ----
+retrieval:
+  search_type: "hybrid"                # hybrid / similarity / mmr
+  top_k: 6                             # 最终返回给 LLM 的证据条数（3-12）
+  multi_query: true                    # 多查询扩展，提高召回率
+  hyde: true                           # HyDE 假设文档增强检索
+  rerank: true                         # 是否启用重排
+  base_k: 4                            # 每路召回基础数量
+  min_chunk_length: 15                 # 最小片段长度，低于此值过滤
+
+# ---- 混合检索权重 ----
+hybrid_search:
+  vector_weight: 0.6                   # 向量检索权重
+  bm25_weight: 0.3                     # BM25 关键词检索权重
+  lexical_weight: 0.1                  # 文本重合度权重
+  metadata_boost: 0.15                 # 元数据加权
+
+# ---- 缓存配置 ----
+cache:
+  enabled: true                        # 是否启用分层检索缓存
+  max_query_cache: 200                 # 查询改写缓存上限
+  max_intent_cache: 200                # 意图识别缓存上限
+  max_multi_query_cache: 200           # 多查询扩展缓存上限
+  max_hyde_cache: 200                  # HyDE 缓存上限
+
+# ---- 知识库目录配置 ----
+paths:
+  knowledge_base: "knowledge_base"     # 原始知识库目录
+  uploads: "knowledge_base/uploads"    # 用户上传文件目录
+  vectorstore: "vectorstore"           # 向量库持久化目录
+  embedding_model: "bge-base-zh-v1.5"  # Embedding 模型目录
+  reranker_model: "bge-reranker-base"  # Reranker 模型目录
+  converted_docs: ".cache/converted_docs"  # .doc 转换缓存
+
+# ---- 支持的文档格式 ----
+supported_extensions:
+  - ".pdf"
+  - ".txt"
+  - ".md"
+  - ".markdown"
+  - ".doc"
+  - ".docx"
+  - ".xls"
+  - ".xlsx"
+
+# ---- 日志配置 ----
+logging:
+  level: "INFO"                        # DEBUG / INFO / WARNING / ERROR
+  format: "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
+  date_format: "%Y-%m-%d %H:%M:%S"

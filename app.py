@@ -1,0 +1,268 @@
+﻿from contextlib import asynccontextmanager
+from pathlib import Path
+import shutil
+import traceback
+
+"""系统 Web 入口。
+
+答辩定位：
+- 页面入口：首页聊天页 `/`、调试页 `/debug`。
+- 问答入口：`/chat/stream` 接收问题并流式返回答案。
+- 知识库维护：`/upload` 上传入库，`/reindex` 全量重建向量库。
+- 溯源与运维：`/source/preview` 查看原文，`/system/cache/*` 查看或清空检索缓存。
+"""
+
+import uvicorn
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from indexing import (
+    SUPPORTED_EXTENSIONS,
+    ensure_directories,
+    ingest_uploaded_files,
+    rebuild_vectorstore,
+)
+from rag_eval_cache import chat_history, invoke_rag
+from retrieve import get_retrieval_cache_stats, reset_retrieval_caches
+from source_preview_service import load_source_preview_payload
+from upload_service import build_upload_path
+
+
+BASE_DIR = Path(__file__).resolve().parent
+TEMPLATE_DIR = BASE_DIR / "templates"
+# 答辩提示：FastAPI 只负责“接请求、调服务、返回结果”，真正的 RAG 逻辑在 retrieval/ 目录。
+# 运行时内存中的会话历史：key=conversation_id，value=该会话的消息列表。
+conversation_histories: dict[int, list[dict]] = {}
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    """服务启动/关闭生命周期。
+
+    答辩说法：系统启动时先确保目录存在，再清掉旧缓存，保证本次演示检索的是当前知识库。
+    """
+
+    ensure_directories()
+    reset_retrieval_caches()
+    # 服务重启后清理内存态会话，避免旧进程残留上下文污染新会话。
+    conversation_histories.clear()
+    yield
+
+
+app = FastAPI(title="Intelligent Academic Q&A System", lifespan=lifespan)
+app.mount("/static", StaticFiles(directory=str(TEMPLATE_DIR)), name="static")
+
+
+def error_json(message: str, status_code: int = 400, **extra) -> JSONResponse:
+    """统一错误响应格式，方便前端按 `status/message/detail` 展示错误。"""
+
+    payload = {"status": "error", "message": message}
+    payload.update({key: value for key, value in extra.items() if value is not None})
+    return JSONResponse(status_code=status_code, content=payload)
+
+
+@app.exception_handler(HTTPException)
+async def http_exception_handler(_: Request, exc: HTTPException):
+    detail = exc.detail if isinstance(exc.detail, str) else str(exc.detail)
+    return error_json(detail, status_code=exc.status_code, detail=exc.detail)
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(_: Request, exc: Exception):
+    traceback.print_exc()
+    return error_json(f"服务器内部错误：{exc}", status_code=500, detail=str(exc))
+
+
+class RetrievalOptions(BaseModel):
+    """前端可调的检索参数，便于答辩时演示不同检索策略。"""
+
+    search_type: str = Field(default="hybrid")
+    top_k: int = Field(default=6, ge=3, le=12)
+    multi_query: bool = True
+    hyde: bool = True
+    rerank: bool = True
+
+
+class ChatRequest(BaseModel):
+    query: str
+    conversation_id: int = 1
+    options: RetrievalOptions = RetrievalOptions()
+
+
+class SourcePreviewRequest(BaseModel):
+    file_path: str
+    page: int | None = None
+    source_file: str | None = None
+
+
+@app.get("/")
+async def homepage():
+    """聊天主页面，普通用户入口。"""
+
+    return FileResponse(
+        str(TEMPLATE_DIR / "chat_index.html"),
+        headers={
+            "Cache-Control": "no-store, no-cache,must-revalidate, max-age=0",
+            "Pragma": "no-cache",
+            "Expires": "0",
+        },
+    )
+
+
+@app.get("/debug")
+async def debug_page():
+    """调试页面，用来演示检索参数、候选片段和耗时。"""
+
+    return FileResponse(
+        str(TEMPLATE_DIR / "naive_index.html"),
+        headers={
+            "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+            "Pragma": "no-cache",
+            "Expires": "0",
+        },
+    )
+
+
+@app.post("/chat/stream")
+async def stream_response(payload: ChatRequest):
+    """核心问答接口：校验问题、取会话历史、调用 RAG 流式生成。"""
+    query = payload.query.strip()
+    if not query:
+        raise HTTPException(status_code=400, detail="问题不能为空")
+
+    options = payload.options.model_dump() if hasattr(payload.options, "model_dump") else payload.options.dict()
+    # options 会传入 retrieval.pipeline.retrieve_documents：
+    # - search_type：向量/混合检索方式
+    # - top_k：最终保留多少条证据
+    # - multi_query / hyde / rerank：答辩演示时可开关的增强策略。
+    # 每个 conversation_id 使用独立历史，确保多会话互不干扰。
+    history = conversation_histories.setdefault(payload.conversation_id, [])
+    return StreamingResponse(
+        invoke_rag(query, payload.conversation_id, history, options),
+        media_type="text/plain; charset=utf-8",
+    )
+
+
+@app.post("/source/preview")
+async def source_preview(payload: SourcePreviewRequest):
+    """溯源预览接口：根据检索结果中的文件路径和页码展示原文。"""
+
+    try:
+        return JSONResponse(load_source_preview_payload(payload.file_path, payload.page, payload.source_file))
+    except Exception as exc:
+        traceback.print_exc()
+        return error_json(f"原文预览加载失败：{exc}", status_code=500, detail=str(exc))
+
+
+@app.post("/upload")
+async def upload_documents(files: list[UploadFile] = File(...)):
+    """上传文档并增量写入向量库：保存文件 -> 解析切块 -> 向量化入库 -> 清缓存。"""
+
+    ensure_directories()
+    if not files:
+        return error_json("请至少上传一个文件")
+
+    saved_paths: list[Path] = []
+    unsupported_files: list[str] = []
+
+    for upload in files:
+        # 第一层校验：只允许系统能解析的文档格式进入知识库。
+        suffix = Path(upload.filename or "").suffix.lower()
+        if suffix not in SUPPORTED_EXTENSIONS:
+            unsupported_files.append(upload.filename or "未知文件")
+            continue
+
+        target_path = build_upload_path(upload.filename or "uploaded_file")
+        try:
+            # 先落盘，再交给 indexing.ingest_uploaded_files 解析和向量化。
+            with target_path.open("wb") as buffer:
+                shutil.copyfileobj(upload.file, buffer)
+        except Exception as exc:
+            traceback.print_exc()
+            return error_json(
+                f"文件保存失败：{upload.filename or '未知文件'}，{exc}",
+                status_code=500,
+                detail=str(exc),
+                unsupported_files=unsupported_files,
+            )
+        saved_paths.append(target_path)
+
+    if not saved_paths:
+        return error_json(f"上传失败，当前支持的格式为：{', '.join(sorted(SUPPORTED_EXTENSIONS))}")
+
+    try:
+        # 第二层处理：解析文档、清洗、切块、追加到 Chroma 向量库。
+        stats = ingest_uploaded_files(saved_paths)
+    except Exception as exc:
+        traceback.print_exc()
+        doc_files = [path.name for path in saved_paths if path.suffix.lower() == ".doc"]
+        message = f"文件已保存，但入库失败：{exc}"
+        if doc_files:
+            message += f"。检测到旧版 .doc 文件（{', '.join(doc_files)}），如果仍失败，请另存为 .docx 或 PDF 后重新上传。"
+        return error_json(
+            message,
+            status_code=500,
+            detail=str(exc),
+            saved_files=[path.name for path in saved_paths],
+            unsupported_files=unsupported_files,
+        )
+
+    reset_retrieval_caches()
+    # 入库后清空检索缓存，否则同一个问题可能继续命中旧知识库结果。
+    return JSONResponse(
+        {
+            "status": "success",
+            "message": "文件上传并入库完成",
+            "stats": stats,
+            "unsupported_files": unsupported_files,
+        }
+    )
+
+
+@app.post("/reindex")
+async def reindex_documents():
+    """全量重建知识库，适合批量替换培养方案或学生手册后使用。"""
+
+    try:
+        # 全量重建会删除旧 vectorstore，再扫描 knowledge_base 重新入库。
+        stats = rebuild_vectorstore()
+    except Exception as exc:
+        traceback.print_exc()
+        return error_json(f"知识库重建失败：{exc}", status_code=500, detail=str(exc))
+
+    reset_retrieval_caches()
+    return JSONResponse({"status": "success", "message": "知识库已重建", "stats": stats})
+
+
+@app.get("/system/cache/stats")
+async def cache_stats():
+    """查看各层缓存命中率，答辩时可用于说明性能优化。"""
+
+    return JSONResponse({"status": "success", "cache_stats": get_retrieval_cache_stats()})
+
+
+@app.post("/system/cache/clear")
+async def clear_cache():
+    """手动清空检索缓存，调试不同知识库或参数时使用。"""
+
+    reset_retrieval_caches()
+    return JSONResponse({"status": "success", "message": "检索分层缓存已清空"})
+
+
+@app.get("/clear_history")
+async def clear_history(conversation_id: int | None = None):
+    # 不传会话 ID 时执行全量清空（用于全局重置）。
+    if conversation_id is None:
+        conversation_histories.clear()
+        chat_history.clear()
+        return {"status": "success", "message": "对话记忆已清空"}
+
+    # 传入会话 ID 时只清理该会话。
+    conversation_histories.pop(conversation_id, None)
+    return {"status": "success", "message": f"会话 {conversation_id} 已清空"}
+
+
+if __name__ == "__main__":
+    uvicorn.run(app, host="127.0.0.1", port=8089)

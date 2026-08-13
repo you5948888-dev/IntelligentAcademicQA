@@ -1,0 +1,963 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>检索调试面板</title>
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <style>
+    :root {
+      --bg: #f3f5f9;
+      --panel: #ffffff;
+      --line: #e5e7eb;
+      --text: #0f172a;
+      --sub: #475569;
+      --primary: #0f766e;
+      --primary-2: #0e7490;
+      --good: #166534;
+      --shadow: 0 10px 28px rgba(15, 23, 42, 0.06);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      color: var(--text);
+      background: linear-gradient(180deg, #f6fbff 0%, var(--bg) 40%);
+      display: grid;
+      grid-template-columns: 340px 1fr;
+      gap: 14px;
+      padding: 14px;
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      box-shadow: var(--shadow);
+    }
+
+    aside {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    main {
+      min-width: 0;
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+      gap: 12px;
+    }
+
+    .block {
+      padding: 14px;
+    }
+
+    .title { font-size: 18px; font-weight: 700; }
+    .subtitle { margin-top: 4px; font-size: 13px; color: var(--sub); line-height: 1.6; }
+
+    .row { display: flex; gap: 8px; align-items: center; }
+    .row + .row { margin-top: 10px; }
+
+    label { font-size: 13px; color: var(--sub); }
+
+    select,
+    input[type="text"],
+    input[type="file"],
+    input[type="range"] {
+      width: 100%;
+    }
+
+    select,
+    input[type="text"] {
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 8px 10px;
+      outline: none;
+    }
+
+    select:focus,
+    input[type="text"]:focus { border-color: #bcd0f5; }
+
+    .btn,
+    .ghost-btn {
+      border: none;
+      border-radius: 10px;
+      padding: 9px 12px;
+      cursor: pointer;
+      font-size: 13px;
+      transition: all 0.2s ease;
+    }
+
+    .btn {
+      background: linear-gradient(135deg, var(--primary), var(--primary-2));
+      color: #fff;
+    }
+
+    .ghost-btn {
+      background: #fff;
+      color: #0f172a;
+      border: 1px solid var(--line);
+    }
+
+    .btn:hover,
+    .ghost-btn:hover { transform: translateY(-1px); }
+
+    .helper { font-size: 12px; color: var(--sub); line-height: 1.6; }
+
+    .debug-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .debug-item {
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 10px;
+      background: #fbfdff;
+    }
+
+    .debug-key { font-size: 12px; color: var(--sub); margin-bottom: 6px; }
+    .debug-value { font-size: 13px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; }
+
+    .chat-box {
+      min-height: 0;
+      overflow-y: auto;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .msg {
+      max-width: 88%;
+      border-radius: 12px;
+      padding: 12px;
+      line-height: 1.7;
+      border: 1px solid var(--line);
+      box-shadow: var(--shadow);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .msg.user {
+      align-self: flex-end;
+      background: #0f766e;
+      color: #fff;
+      border: none;
+    }
+
+    .msg.ai {
+      align-self: flex-start;
+      background: #fff;
+    }
+
+    .composer {
+      padding: 12px;
+      display: grid;
+      grid-template-columns: 1fr auto auto;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .status {
+      padding: 6px 10px;
+      border-radius: 999px;
+      background: #dcfce7;
+      color: var(--good);
+      font-size: 12px;
+    }
+
+    .hits {
+      max-height: 320px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .perf-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+
+    .perf-table th,
+    .perf-table td {
+      border-bottom: 1px solid var(--line);
+      padding: 9px 10px;
+      text-align: left;
+      white-space: nowrap;
+    }
+
+    .perf-table th {
+      color: var(--sub);
+      background: #f8fafc;
+      font-weight: 600;
+    }
+
+    .perf-table tr:last-child td {
+      border-bottom: none;
+    }
+
+    .hit {
+      border: 1px solid #d8e1f0;
+      border-radius: 10px;
+      background: #fff;
+      padding: 10px;
+    }
+
+    .hit-top {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      align-items: flex-start;
+      font-size: 13px;
+    }
+
+    .chip-row { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; }
+
+    .chip {
+      font-size: 12px;
+      padding: 3px 7px;
+      border-radius: 999px;
+      background: #eef4ff;
+      color: #1e3a8a;
+    }
+
+    .src-toggle {
+      margin-top: 8px;
+      border: 1px solid #d7ddea;
+      background: #f8fbff;
+      color: #334155;
+      border-radius: 8px;
+      padding: 6px 9px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    .src-panel {
+      margin-top: 8px;
+      border: 1px solid #e5ebf5;
+      background: #fbfdff;
+      border-radius: 8px;
+      padding: 8px;
+      display: none;
+      font-size: 12px;
+      color: #334155;
+      white-space: pre-wrap;
+    }
+
+    .typing { display: inline-flex; gap: 4px; }
+    .typing span {
+      width: 7px; height: 7px; border-radius: 50%; background: #94a3b8;
+      animation: blink 1s infinite ease-in-out;
+    }
+    .typing span:nth-child(2) { animation-delay: 0.15s; }
+    .typing span:nth-child(3) { animation-delay: 0.3s; }
+
+    @keyframes blink {
+      0%, 80%, 100% { transform: translateY(0); opacity: 0.4; }
+      40% { transform: translateY(-4px); opacity: 1; }
+    }
+
+    @media (max-width: 1100px) {
+      body { grid-template-columns: 1fr; }
+      .debug-grid { grid-template-columns: 1fr; }
+    }
+
+    @media (max-width: 760px) {
+      .composer { grid-template-columns: 1fr; }
+      .msg { max-width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <aside>
+    <section class="card block">
+      <div class="title">检索调试面板</div>
+      <div class="subtitle">用于调参与溯源验证。主问答页请访问 <a href="/" target="_blank" rel="noopener noreferrer">/</a>。</div>
+      <div class="row" style="margin-top: 10px; justify-content: space-between;">
+        <span class="status" id="status-tag">系统就绪</span>
+        <button class="ghost-btn" onclick="window.open('/', '_blank')">打开问答页</button>
+      </div>
+    </section>
+
+    <section class="card block">
+      <div class="title" style="font-size: 15px;">检索参数</div>
+      <div class="row" style="flex-direction: column; align-items: stretch;">
+        <label for="search-type">召回方式</label>
+        <select id="search-type">
+          <option value="hybrid">Hybrid 混合检索</option>
+          <option value="mmr">MMR 多样性检索</option>
+          <option value="similarity">Similarity 相似度检索</option>
+        </select>
+      </div>
+
+      <div class="row" style="flex-direction: column; align-items: stretch;">
+        <label for="top-k">返回片段数：<span id="top-k-value">6</span></label>
+        <input id="top-k" type="range" min="3" max="12" value="6" />
+      </div>
+
+      <div class="row" style="justify-content: space-between;">
+        <label for="multi-query">多查询扩展</label>
+        <input id="multi-query" type="checkbox" checked />
+      </div>
+      <div class="row" style="justify-content: space-between;">
+        <label for="hyde">HyDE 假设文档</label>
+        <input id="hyde" type="checkbox" checked />
+      </div>
+      <div class="row" style="justify-content: space-between;">
+        <label for="rerank">重排序</label>
+        <input id="rerank" type="checkbox" checked />
+      </div>
+    </section>
+
+    <section class="card block">
+      <div class="title" style="font-size: 15px;">文档管理</div>
+      <div class="helper">支持 `pdf / txt / md / doc / docx / xls / xlsx`，上传后自动增量入库。</div>
+      <div class="row" style="margin-top: 8px;">
+        <input id="file-input" type="file" multiple />
+      </div>
+      <div class="row">
+        <button class="btn" onclick="uploadFiles()">上传并入库</button>
+        <button class="ghost-btn" onclick="rebuildIndex()">重建索引</button>
+      </div>
+      <div class="helper" id="upload-status" style="margin-top: 8px;">暂无上传操作</div>
+    </section>
+  </aside>
+
+  <main>
+    <section class="card block">
+      <div class="title" style="font-size: 15px; margin-bottom: 10px;">检索调试信息</div>
+      <div class="debug-grid">
+        <div class="debug-item"><div class="debug-key">原始问题</div><div class="debug-value" id="debug-original-query">等待提问</div></div>
+        <div class="debug-item"><div class="debug-key">改写问题</div><div class="debug-value" id="debug-rewritten-query">等待提问</div></div>
+        <div class="debug-item"><div class="debug-key">意图识别</div><div class="debug-value" id="debug-intent">等待提问</div></div>
+        <div class="debug-item"><div class="debug-key">分类器</div><div class="debug-value" id="debug-classifier">等待提问</div></div>
+        <div class="debug-item"><div class="debug-key">过滤条件</div><div class="debug-value" id="debug-filter">等待提问</div></div>
+        <div class="debug-item"><div class="debug-key">召回方式</div><div class="debug-value" id="debug-search-type">等待提问</div></div>
+      </div>
+      <div class="debug-item" style="margin-top: 10px;">
+        <div class="debug-key">性能耗时</div>
+        <table class="perf-table">
+          <thead>
+            <tr>
+              <th>场景</th>
+              <th>首字时间/s</th>
+              <th>检索耗时/s</th>
+              <th>重排序耗时/s</th>
+              <th>生成耗时/s</th>
+              <th>总响应时间/s</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td id="perf-scene">等待提问</td>
+              <td id="perf-first-byte">-</td>
+              <td id="perf-retrieval">-</td>
+              <td id="perf-rerank">-</td>
+              <td id="perf-generation">-</td>
+              <td id="perf-total">-</td>
+            </tr>
+          </tbody>
+        </table>
+        <div class="helper" style="margin-top: 6px;">检索和重排序来自后端 DEBUG_JSON，首字、生成和总响应时间由浏览器流式请求计时。</div>
+      </div>
+      <div class="debug-item" style="margin-top: 10px;">
+        <div class="debug-key">多查询结果</div>
+        <div class="debug-value" id="debug-queries">等待提问</div>
+      </div>
+      <div class="debug-item" style="margin-top: 10px;">
+        <div class="debug-key">HyDE 文档</div>
+        <div class="debug-value" id="debug-hyde">等待提问</div>
+      </div>
+      <div class="debug-item" style="margin-top: 10px;">
+        <div class="debug-key">命中详情</div>
+        <div class="hits" id="debug-hit-list"></div>
+      </div>
+    </section>
+
+    <section class="card chat-box" id="chat-box">
+      <div class="msg ai">调试页已就绪。你可以在左侧改参数，再发问题观察检索与溯源。</div>
+    </section>
+
+    <section class="card composer">
+      <input id="query" type="text" placeholder="输入调试问题..." autocomplete="off" />
+      <button class="ghost-btn" onclick="clearConversation()">清空对话</button>
+      <button class="btn" id="send-btn">发送</button>
+    </section>
+  </main>
+
+  <script>
+    // 调试页功能分区：
+    // 1. 检索参数：读取/保存 hybrid、top_k、Multi-Query、HyDE、rerank 开关。
+    // 2. 调试渲染：解析 DEBUG_JSON，展示意图、过滤条件、耗时、候选证据分数。
+    // 3. 实时联动：接收聊天页 BroadcastChannel 消息，同步显示正在生成的问答。
+    const chatBox = document.getElementById('chat-box');
+    const queryInput = document.getElementById('query');
+    const sendBtn = document.getElementById('send-btn');
+    const statusTag = document.getElementById('status-tag');
+    const topKInput = document.getElementById('top-k');
+    const topKValue = document.getElementById('top-k-value');
+
+    const DEBUG_START = '<<<DEBUG_JSON_START>>>';
+    const DEBUG_END = '<<<DEBUG_JSON_END>>>';
+    const SOURCES_START = '<<<SOURCES_START>>>';
+    const SOURCES_END = '<<<SOURCES_END>>>';
+    const RETRIEVAL_OPTIONS_KEY = 'rag_retrieval_options_v1';
+    // 与问答页约定同一个广播通道，用于接收实时流式调试数据。
+    const LIVE_CHANNEL_NAME = 'rag_live_channel_v1';
+    const liveChannel = typeof BroadcastChannel !== 'undefined'
+      ? new BroadcastChannel(LIVE_CHANNEL_NAME)
+      : null;
+    // 记录每个 streamId 在调试页对应的临时节点，便于持续增量更新。
+    const liveMirrors = new Map();
+
+    function saveRetrievalOptions(options) {
+      // 保存调试参数，主聊天页会通过同一个 key 读取这些配置。
+      localStorage.setItem(RETRIEVAL_OPTIONS_KEY, JSON.stringify(options));
+    }
+
+    function loadRetrievalOptions() {
+      // 默认打开本系统增强策略：hybrid + Multi-Query + HyDE + rerank。
+      const defaults = {
+        search_type: 'hybrid',
+        top_k: 6,
+        multi_query: true,
+        hyde: true,
+        rerank: true
+      };
+      try {
+        const raw = localStorage.getItem(RETRIEVAL_OPTIONS_KEY);
+        if (!raw) return defaults;
+        const parsed = JSON.parse(raw);
+        return {
+          search_type: ['hybrid', 'mmr', 'similarity'].includes(parsed.search_type) ? parsed.search_type : defaults.search_type,
+          top_k: Number(parsed.top_k) >= 3 && Number(parsed.top_k) <= 12 ? Number(parsed.top_k) : defaults.top_k,
+          multi_query: Boolean(parsed.multi_query),
+          hyde: Boolean(parsed.hyde),
+          rerank: Boolean(parsed.rerank)
+        };
+      } catch (error) {
+        return defaults;
+      }
+    }
+
+    function applyRetrievalOptionsToForm(options) {
+      // 把 localStorage 中的参数恢复到页面控件。
+      document.getElementById('search-type').value = options.search_type;
+      document.getElementById('top-k').value = String(options.top_k);
+      document.getElementById('multi-query').checked = options.multi_query;
+      document.getElementById('hyde').checked = options.hyde;
+      document.getElementById('rerank').checked = options.rerank;
+      topKValue.textContent = String(options.top_k);
+    }
+
+    topKInput.addEventListener('input', () => {
+      topKValue.textContent = topKInput.value;
+      saveRetrievalOptions(getOptions());
+    });
+
+    function getOptions() {
+      // 组装要传给后端 `/chat/stream` 的 options。
+      return {
+        search_type: document.getElementById('search-type').value,
+        top_k: Number(document.getElementById('top-k').value),
+        multi_query: document.getElementById('multi-query').checked,
+        hyde: document.getElementById('hyde').checked,
+        rerank: document.getElementById('rerank').checked
+      };
+    }
+
+    ['search-type', 'multi-query', 'hyde', 'rerank'].forEach(id => {
+      document.getElementById(id).addEventListener('change', () => {
+        saveRetrievalOptions(getOptions());
+      });
+    });
+
+    function appendMessage(content, role, asHtml = false, id = '') {
+      const div = document.createElement('div');
+      div.className = `msg ${role}`;
+      if (id) div.id = id;
+      if (asHtml) {
+        div.innerHTML = content;
+      } else {
+        div.textContent = content;
+      }
+      chatBox.appendChild(div);
+      chatBox.scrollTop = chatBox.scrollHeight;
+      return div;
+    }
+
+    function extractSection(text, startTag, endTag) {
+      const start = text.indexOf(startTag);
+      const end = text.indexOf(endTag);
+      if (start === -1 || end === -1 || end <= start) return '';
+      return text.slice(start + startTag.length, end).trim();
+    }
+
+    function stripSection(text, startTag, endTag) {
+      const start = text.indexOf(startTag);
+      const end = text.indexOf(endTag);
+      if (start === -1 || end === -1 || end <= start) return text;
+      return (text.slice(0, start) + text.slice(end + endTag.length)).trim();
+    }
+
+    function escapeHtml(value) {
+      return String(value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    async function parseResponsePayload(response) {
+      const rawText = await response.text();
+      if (!rawText) return {};
+
+      try {
+        return JSON.parse(rawText);
+      } catch (error) {
+        return {
+          status: 'error',
+          message: rawText
+        };
+      }
+    }
+
+    function pickErrorMessage(payload, fallback) {
+      if (!payload) return fallback;
+      if (typeof payload.detail === 'string') return payload.detail;
+      if (Array.isArray(payload.detail)) return payload.detail.map(item => item.msg || JSON.stringify(item)).join('；');
+      return payload.message || fallback;
+    }
+
+    function formatSeconds(ms) {
+      if (ms == null || Number.isNaN(Number(ms))) return '-';
+      return (Number(ms) / 1000).toFixed(2);
+    }
+
+    function extractDebugData(fullText) {
+      // 后端在回答末尾追加 DEBUG_JSON，这里负责解析成对象。
+      const debugJson = extractSection(fullText || '', DEBUG_START, DEBUG_END);
+      if (!debugJson) return null;
+      try {
+        return JSON.parse(debugJson);
+      } catch (error) {
+        console.error('debug json parse failed', error);
+        return null;
+      }
+    }
+
+    function renderPerformancePanel(performanceData = {}, debugData = null) {
+      // 展示性能指标：前端首字节、后端检索、重排、生成和总耗时。
+      const timings = debugData && debugData.timings_ms ? debugData.timings_ms : {};
+      const retrievalMs = Number(timings.retrieve_candidates || 0) + Number(timings.focus_recall || 0);
+      const rerankMs = timings.rerank_and_select;
+
+      document.getElementById('perf-scene').textContent = performanceData.scene || debugData?.original_query || '当前问题';
+      document.getElementById('perf-first-byte').textContent = formatSeconds(performanceData.firstByteMs);
+      document.getElementById('perf-retrieval').textContent = retrievalMs > 0 ? formatSeconds(retrievalMs) : '-';
+      document.getElementById('perf-rerank').textContent = rerankMs != null ? formatSeconds(rerankMs) : '-';
+      document.getElementById('perf-generation').textContent = formatSeconds(performanceData.generationMs);
+      document.getElementById('perf-total').textContent = formatSeconds(performanceData.totalMs);
+    }
+
+    function parseSources(sourceText) {
+      // 解析 SOURCES_START 文本兜底来源，和主页面的结构化 JSON 溯源互补。
+      const lines = sourceText.split('\n');
+      const items = [];
+      let current = null;
+
+      for (const rawLine of lines) {
+        const line = rawLine.trimEnd();
+        const match = line.match(/^\[(\d+)\]\s*(.+)$/);
+        if (match) {
+          if (current) items.push(current);
+          current = { index: match[1], title: match[2], snippet: '' };
+        } else if (current) {
+          const clean = line.trim();
+          if (clean) current.snippet += (current.snippet ? '\n' : '') + clean;
+        }
+      }
+      if (current) items.push(current);
+      return items;
+    }
+
+    // 从完整流文本中剥离调试段，渲染答案与可展开的溯源面板。
+    function renderAnswer(text) {
+      const sourceText = extractSection(text, SOURCES_START, SOURCES_END);
+      let answerText = stripSection(text, DEBUG_START, DEBUG_END);
+      answerText = stripSection(answerText, SOURCES_START, SOURCES_END);
+
+      let html = marked.parse(answerText || '');
+
+      if (sourceText) {
+        const parsed = parseSources(sourceText);
+        if (parsed.length) {
+          const itemsHtml = parsed.map(item => `
+            <div class="source-item" style="margin-top: 8px; border: 1px solid #dbe5f5; border-radius: 8px; padding: 8px; background: #f8fbff;">
+              <div style="font-weight: 600; color: #0f2a4a; margin-bottom: 2px;">[${item.index}] ${escapeHtml(item.title)}</div>
+              <div style="font-size: 12px; color: #334155; white-space: pre-wrap;">${escapeHtml(item.snippet || '无片段')}</div>
+            </div>
+          `).join('');
+
+          html += `
+            <button class="src-toggle" type="button">查看溯源（${parsed.length}）</button>
+            <div class="src-panel">${itemsHtml}</div>
+          `;
+        } else {
+          html += `
+            <button class="src-toggle" type="button">查看溯源</button>
+            <div class="src-panel">${escapeHtml(sourceText)}</div>
+          `;
+        }
+      }
+
+      return html;
+    }
+
+    function bindSourceToggle(container) {
+      const btn = container.querySelector('.src-toggle');
+      const panel = container.querySelector('.src-panel');
+      if (!btn || !panel) return;
+
+      btn.addEventListener('click', () => {
+        const isOpen = panel.style.display === 'block';
+        panel.style.display = isOpen ? 'none' : 'block';
+        btn.textContent = isOpen
+          ? btn.textContent.replace('收起溯源', '查看溯源')
+          : btn.textContent.replace('查看溯源', '收起溯源');
+      });
+    }
+
+    function removeNodeById(id) {
+      if (!id) return;
+      const node = document.getElementById(id);
+      if (node) node.remove();
+    }
+
+    // 确保某个 streamId 在调试页有一组“用户消息 + AI 消息容器”可更新。
+    function ensureLiveMirror(eventData) {
+      const streamId = eventData.streamId;
+      if (!streamId) return null;
+
+      let mirror = liveMirrors.get(streamId);
+      if (!mirror) {
+        appendMessage(`[问答页会话 ${eventData.sessionId}] ${eventData.query}`, 'user');
+        const typingId = `live-typing-${streamId}`;
+        appendMessage('<div class="typing"><span></span><span></span><span></span></div>', 'ai', true, typingId);
+        mirror = { typingId, answerId: null };
+        liveMirrors.set(streamId, mirror);
+      }
+
+      if (!mirror.answerId) {
+        removeNodeById(mirror.typingId);
+        mirror.typingId = null;
+        mirror.answerId = `live-ai-${streamId}`;
+        appendMessage('', 'ai', false, mirror.answerId);
+      }
+
+      return mirror;
+    }
+
+    // 每次收到问答页广播分片时，实时刷新调试页对应消息和调试面板。
+    function updateLiveMirror(eventData, final = false) {
+      const mirror = ensureLiveMirror(eventData);
+      if (!mirror) return;
+
+      const aiDiv = document.getElementById(mirror.answerId);
+      if (!aiDiv) return;
+
+      aiDiv.innerHTML = renderAnswer(eventData.fullText || '');
+      const debugData = updateDebugFromText(eventData.fullText || '');
+      renderPerformancePanel(eventData.performance || {}, debugData);
+      chatBox.scrollTop = chatBox.scrollHeight;
+
+      if (final) {
+        bindSourceToggle(aiDiv);
+        statusTag.textContent = '系统就绪（实时联动）';
+      } else {
+        statusTag.textContent = '问答页实时联动中';
+      }
+    }
+
+    // 统一处理问答页广播事件：开始、增量、完成、失败。
+    function handleLiveEvent(eventData) {
+      if (!eventData || eventData.source !== 'chat_page') return;
+
+      if (eventData.type === 'qa_stream_start') {
+        ensureLiveMirror(eventData);
+        statusTag.textContent = '问答页实时联动中';
+        return;
+      }
+
+      if (eventData.type === 'qa_stream_update') {
+        updateLiveMirror(eventData, false);
+        return;
+      }
+
+      if (eventData.type === 'qa_stream_done') {
+        updateLiveMirror(eventData, true);
+        return;
+      }
+
+      if (eventData.type === 'qa_stream_error') {
+        appendMessage(`[问答页会话 ${eventData.sessionId}] ${eventData.message || '请求失败'}`, 'ai');
+        statusTag.textContent = '实时联动失败';
+      }
+    }
+
+    function renderDebugPanel(debugData) {
+      // 调试面板核心：展示检索意图、过滤条件、扩展问题、HyDE 文本和候选分数。
+      document.getElementById('debug-original-query').textContent = debugData.original_query || '无';
+      document.getElementById('debug-rewritten-query').textContent = debugData.rewritten_query || '无';
+
+      const intentLabel = debugData.intent && debugData.intent.intent_label ? debugData.intent.intent_label : '无';
+      const focus = debugData.intent && debugData.intent.retrieval_focus ? debugData.intent.retrieval_focus : '无';
+      document.getElementById('debug-intent').textContent = `${intentLabel} / ${focus}`;
+
+      const classifier = debugData.intent && debugData.intent.classifier ? debugData.intent.classifier : '无';
+      const reason = debugData.intent && debugData.intent.reason ? debugData.intent.reason : '无';
+      document.getElementById('debug-classifier').textContent = `${classifier} | ${reason}`;
+
+      document.getElementById('debug-filter').textContent = debugData.where_filter
+        ? JSON.stringify(debugData.where_filter, null, 2)
+        : '无过滤';
+      document.getElementById('debug-search-type').textContent = debugData.search_type || '无';
+
+      const queriesUsed = (debugData.queries_used || []).join('\n');
+      document.getElementById('debug-queries').textContent = queriesUsed || '无';
+      document.getElementById('debug-hyde').textContent = debugData.hyde_document || '未启用或未生成';
+
+      const hitList = document.getElementById('debug-hit-list');
+      hitList.innerHTML = '';
+
+      if (!debugData.hybrid_hits || !debugData.hybrid_hits.length) {
+        hitList.innerHTML = '<div class="helper">当前没有可展示的命中文档。</div>';
+        return;
+      }
+
+      debugData.hybrid_hits.forEach(hit => {
+        // 每张候选卡片对应 retrieval.search.advanced_hybrid_search 的一个 fused hit。
+        const card = document.createElement('div');
+        card.className = 'hit';
+
+        const chipValues = [
+          hit.vector_score != null ? `向量 ${hit.vector_score}` : null,
+          hit.bm25_score != null ? `BM25 ${hit.bm25_score}` : null,
+          hit.lexical_score != null ? `词项 ${hit.lexical_score}` : null,
+          hit.metadata_boost != null ? `元数据 +${hit.metadata_boost}` : null,
+          hit.field_boost != null ? `字段 +${hit.field_boost}` : null
+        ].filter(Boolean);
+
+        const chipHtml = chipValues.map(v => `<span class="chip">${escapeHtml(v)}</span>`).join('');
+
+        const breakdown = Array.isArray(hit.score_breakdown)
+          ? hit.score_breakdown.map(v => `<span class="chip">${escapeHtml(String(v))}</span>`).join('')
+          : '';
+
+        card.innerHTML = `
+          <div class="hit-top">
+            <div>
+              <div><strong>${escapeHtml(hit.source_file || '未知文件')}</strong></div>
+              <div class="helper">${escapeHtml(hit.college || '未知学院')} - ${escapeHtml(hit.major || '未知专业')} | 第${escapeHtml(String(hit.page ?? 'N/A'))}页 | ${escapeHtml(hit.doc_type || '未知类型')}</div>
+            </div>
+            <div style="font-weight: 700; color: #1e3a8a;">融合分 ${escapeHtml(String(hit.final_score ?? 'N/A'))}</div>
+          </div>
+          <div class="chip-row">${chipHtml}${breakdown}</div>
+          <div class="helper" style="margin-top: 8px;">${escapeHtml(hit.snippet || '无摘要')}</div>
+        `;
+
+        hitList.appendChild(card);
+      });
+    }
+
+    // 从流文本中提取 DEBUG_JSON 并刷新调试面板。
+    function updateDebugFromText(fullText) {
+      const debugData = extractDebugData(fullText);
+      if (!debugData) return null;
+      renderDebugPanel(debugData);
+      return debugData;
+    }
+
+    // 调试页仍可独立发问，便于不依赖问答页单独排查检索问题。
+    async function sendMessage() {
+      const query = queryInput.value.trim();
+      if (!query) return;
+
+      appendMessage(query, 'user');
+      queryInput.value = '';
+      statusTag.textContent = '正在检索与生成';
+
+      const typingId = `typing-${Date.now()}`;
+      appendMessage('<div class="typing"><span></span><span></span><span></span></div>', 'ai', true, typingId);
+      const requestStart = performance.now();
+      let firstChunkAt = null;
+      let latestDebugData = null;
+
+      try {
+        const response = await fetch('/chat/stream', {
+          // 独立调试入口也调用同一个后端问答接口，只是 conversation_id 固定为 1。
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            query,
+            conversation_id: 1,
+            options: getOptions()
+          })
+        });
+
+        if (!response.ok) {
+          throw new Error('请求失败');
+        }
+
+        document.getElementById(typingId)?.remove();
+        const aiId = `ai-${Date.now()}`;
+        const aiDiv = appendMessage('', 'ai', false, aiId);
+
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder('utf-8');
+        let fullText = '';
+
+        while (true) {
+          // 调试页同样流式读取答案，并在收到 DEBUG_JSON 后刷新调试面板。
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (firstChunkAt == null) firstChunkAt = performance.now();
+          fullText += decoder.decode(value, { stream: true });
+          aiDiv.innerHTML = renderAnswer(fullText);
+          latestDebugData = updateDebugFromText(fullText) || latestDebugData;
+          renderPerformancePanel(
+            {
+              scene: query,
+              firstByteMs: firstChunkAt - requestStart,
+              generationMs: performance.now() - firstChunkAt,
+              totalMs: performance.now() - requestStart
+            },
+            latestDebugData
+          );
+          chatBox.scrollTop = chatBox.scrollHeight;
+        }
+
+        const doneAt = performance.now();
+        renderPerformancePanel(
+          {
+            scene: query,
+            firstByteMs: firstChunkAt == null ? null : firstChunkAt - requestStart,
+            generationMs: firstChunkAt == null ? null : doneAt - firstChunkAt,
+            totalMs: doneAt - requestStart
+          },
+          latestDebugData || extractDebugData(fullText)
+        );
+        bindSourceToggle(aiDiv);
+        statusTag.textContent = '系统就绪';
+      } catch (error) {
+        document.getElementById(typingId)?.remove();
+        appendMessage('请求失败，请检查后端服务和索引状态。', 'ai');
+        statusTag.textContent = '请求失败';
+      }
+    }
+
+    async function uploadFiles() {
+      const fileInput = document.getElementById('file-input');
+      const uploadStatus = document.getElementById('upload-status');
+
+      if (!fileInput.files.length) {
+        uploadStatus.textContent = '请先选择要上传的文件。';
+        return;
+      }
+
+      const formData = new FormData();
+      [...fileInput.files].forEach(file => formData.append('files', file));
+      uploadStatus.textContent = '文件上传中，正在增量入库...';
+
+      try {
+        const response = await fetch('/upload', {
+          method: 'POST',
+          body: formData
+        });
+        const result = await parseResponsePayload(response);
+
+        if (!response.ok || result.status === 'error') {
+          throw new Error(pickErrorMessage(result, `上传失败，HTTP ${response.status}`));
+        }
+
+        const uploaded = (result.stats && result.stats.uploaded_files)
+          ? result.stats.uploaded_files.join('、')
+          : '已上传文件';
+
+        const docCount = result.stats && result.stats.document_count != null
+          ? result.stats.document_count
+          : 'N/A';
+
+        const failedFiles = result.stats && result.stats.failed_files ? result.stats.failed_files : [];
+        const warning = failedFiles.length ? `；部分文件失败：${failedFiles.join('；')}` : '';
+        uploadStatus.textContent = `上传成功：${uploaded}。新增入库片段 ${docCount} 个${warning}。`;
+        appendMessage(`已上传并入库：${uploaded}`, 'ai');
+      } catch (error) {
+        uploadStatus.textContent = `上传失败：${error.message}`;
+      }
+    }
+
+    async function rebuildIndex() {
+      statusTag.textContent = '正在重建索引';
+      try {
+        const response = await fetch('/reindex', { method: 'POST' });
+        const result = await parseResponsePayload(response);
+        if (!response.ok || result.status === 'error') {
+          throw new Error(pickErrorMessage(result, `重建失败，HTTP ${response.status}`));
+        }
+
+        const count = result.stats && result.stats.document_count != null
+          ? result.stats.document_count
+          : 'N/A';
+
+        statusTag.textContent = '索引已重建';
+        appendMessage(`知识库已重建，当前索引片段数：${count}`, 'ai');
+      } catch (error) {
+        statusTag.textContent = '重建失败';
+        appendMessage(`知识库重建失败：${error.message}`, 'ai');
+      }
+    }
+
+    async function clearConversation() {
+      try {
+        await fetch('/clear_history');
+      } catch (error) {
+      }
+
+      chatBox.innerHTML = '';
+      appendMessage('对话已清空。你可以继续发起调试提问。', 'ai');
+      statusTag.textContent = '系统就绪';
+    }
+
+    sendBtn.addEventListener('click', sendMessage);
+    queryInput.addEventListener('keydown', event => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        sendMessage();
+      }
+    });
+
+    if (liveChannel) {
+      liveChannel.addEventListener('message', event => {
+        handleLiveEvent(event.data);
+      });
+    }
+
+    applyRetrievalOptionsToForm(loadRetrievalOptions());
+  </script>
+</body>
+</html>

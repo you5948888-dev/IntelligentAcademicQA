@@ -1,0 +1,1066 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>智能学业问答</title>
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <style>
+    :root {
+      --bg: #f5f7fb;
+      --panel: #ffffff;
+      --line: #e5e7eb;
+      --text: #0f172a;
+      --sub: #64748b;
+      --primary: #1f6feb;
+      --primary-dark: #1557ba;
+      --assistant: #ffffff;
+      --user: #1f6feb;
+      --shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      color: var(--text);
+      background: radial-gradient(circle at 20% -10%, #e8f0ff 0%, transparent 35%), var(--bg);
+      display: grid;
+      grid-template-columns: 280px 1fr;
+    }
+
+    .sidebar {
+      border-right: 1px solid var(--line);
+      background: #f8fbff;
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+      position: sticky;
+      top: 0;
+    }
+
+    .sidebar-header {
+      padding: 12px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .new-chat-btn {
+      width: 100%;
+      border: none;
+      border-radius: 10px;
+      padding: 10px 12px;
+      background: linear-gradient(135deg, #2463d7, #174ea6);
+      color: #fff;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .sidebar-helper {
+      margin-top: 8px;
+      font-size: 12px;
+      color: var(--sub);
+    }
+
+    .session-list {
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      overflow-y: auto;
+      min-height: 0;
+      flex: 1;
+    }
+
+    .session-item {
+      width: 100%;
+      text-align: left;
+      border: 1px solid #dbe7ff;
+      background: #fff;
+      border-radius: 10px;
+      padding: 10px;
+      cursor: pointer;
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .session-item.active {
+      border-color: #9ec0ff;
+      background: #eef4ff;
+    }
+
+    .session-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: #0f172a;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .session-time {
+      font-size: 11px;
+      color: var(--sub);
+      margin-top: 2px;
+    }
+
+    .delete-session-btn {
+      border: 1px solid #e2e8f0;
+      background: #fff;
+      color: #475569;
+      border-radius: 8px;
+      padding: 4px 6px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+
+    .sidebar-footer {
+      border-top: 1px solid var(--line);
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .side-link {
+      border: 1px solid var(--line);
+      background: #fff;
+      color: #334155;
+      border-radius: 8px;
+      padding: 8px 10px;
+      text-decoration: none;
+      text-align: center;
+      font-size: 12px;
+    }
+
+    .main {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+    }
+
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      border-bottom: 1px solid var(--line);
+      background: rgba(245, 247, 251, 0.9);
+      backdrop-filter: blur(8px);
+    }
+
+    .topbar-inner {
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 14px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .title { font-size: 18px; font-weight: 700; }
+    .status { font-size: 13px; color: var(--sub); }
+
+    .top-actions {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .ghost-btn,
+    .send-btn {
+      border: 1px solid var(--line);
+      background: #fff;
+      color: var(--text);
+      border-radius: 10px;
+      padding: 9px 12px;
+      cursor: pointer;
+      font-size: 14px;
+    }
+
+    .send-btn {
+      border: none;
+      background: var(--primary);
+      color: #fff;
+      font-weight: 600;
+      padding: 10px 16px;
+    }
+
+    .chat-wrap {
+      max-width: 980px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 16px;
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .messages {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      padding-bottom: 120px;
+    }
+
+    .msg-row { display: flex; }
+    .msg-row.user { justify-content: flex-end; }
+    .msg-row.assistant { justify-content: flex-start; }
+
+    .msg {
+      max-width: min(86%, 760px);
+      border-radius: 16px;
+      padding: 14px 16px;
+      line-height: 1.7;
+      border: 1px solid var(--line);
+      box-shadow: var(--shadow);
+      background: var(--assistant);
+      word-break: break-word;
+    }
+
+    .user .msg {
+      border: none;
+      background: var(--user);
+      color: #fff;
+    }
+
+    .msg :first-child { margin-top: 0; }
+    .msg :last-child { margin-bottom: 0; }
+
+    .source-toggle {
+      margin-top: 10px;
+      background: #eef4ff;
+      color: #174ea6;
+      border: 1px solid #cfe0ff;
+      border-radius: 8px;
+      padding: 6px 10px;
+      cursor: pointer;
+      font-size: 13px;
+    }
+
+    .source-panel {
+      margin-top: 8px;
+      border: 1px solid #dbe5f5;
+      border-radius: 10px;
+      background: #f8fbff;
+      padding: 10px;
+      display: none;
+    }
+
+    .source-item {
+      padding: 8px;
+      border-radius: 8px;
+      background: #fff;
+      border: 1px solid #e6edf8;
+      margin-top: 8px;
+      font-size: 13px;
+      color: #1e3a5f;
+      white-space: normal;
+    }
+
+    .source-title {
+      font-weight: 600;
+      margin-bottom: 3px;
+      color: #0f2a4a;
+    }
+
+    .source-snippet {
+      white-space: pre-wrap;
+    }
+
+    .preview-btn {
+      margin-top: 8px;
+      border: 1px solid #cfe0ff;
+      background: #ffffff;
+      color: #174ea6;
+      border-radius: 8px;
+      padding: 6px 10px;
+      cursor: pointer;
+      font-size: 12px;
+    }
+
+    .source-modal {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.45);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 1000;
+      padding: 16px;
+    }
+
+    .source-modal-content {
+      width: min(920px, 96vw);
+      max-height: 88vh;
+      overflow: hidden;
+      border-radius: 14px;
+      background: #fff;
+      border: 1px solid var(--line);
+      box-shadow: 0 16px 40px rgba(15, 23, 42, 0.2);
+      display: grid;
+      grid-template-rows: auto 1fr;
+    }
+
+    .source-modal-header {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 13px;
+      color: #334155;
+    }
+
+    .source-modal-body {
+      padding: 14px;
+      overflow: auto;
+      white-space: pre-wrap;
+      line-height: 1.55;
+      font-size: 14px;
+      color: #0f172a;
+      background: #fbfdff;
+    }
+
+    .composer {
+      position: fixed;
+      left: calc(280px + (100vw - 280px) / 2);
+      transform: translateX(-50%);
+      bottom: 16px;
+      width: min(980px, calc(100vw - 300px));
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      box-shadow: 0 10px 30px rgba(15, 23, 42, 0.12);
+      padding: 10px;
+      z-index: 20;
+    }
+
+    .composer-row {
+      display: grid;
+      grid-template-columns: 1fr auto auto;
+      gap: 10px;
+      align-items: center;
+    }
+
+    #query {
+      width: 100%;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 14px;
+      outline: none;
+    }
+
+    .typing { display: inline-flex; gap: 4px; }
+    .typing span {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #94a3b8;
+      animation: blink 1s infinite ease-in-out;
+    }
+    .typing span:nth-child(2) { animation-delay: 0.15s; }
+    .typing span:nth-child(3) { animation-delay: 0.3s; }
+
+    @keyframes blink {
+      0%, 80%, 100% { transform: translateY(0); opacity: 0.4; }
+      40% { transform: translateY(-4px); opacity: 1; }
+    }
+
+    @media (max-width: 920px) {
+      body { grid-template-columns: 1fr; }
+      .sidebar {
+        position: static;
+        min-height: auto;
+        border-right: none;
+        border-bottom: 1px solid var(--line);
+      }
+      .session-list { max-height: 220px; }
+      .composer {
+        left: 50%;
+        width: min(980px, calc(100vw - 20px));
+      }
+    }
+
+    @media (max-width: 760px) {
+      .composer-row { grid-template-columns: 1fr; }
+      .msg { max-width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="sidebar-header">
+      <button class="new-chat-btn" id="new-chat-btn">+ 新建会话</button>
+      <div class="sidebar-helper">会话列表保存在当前浏览器。</div>
+    </div>
+    <div class="session-list" id="session-list"></div>
+    <div class="sidebar-footer">
+      <a class="side-link" href="/debug" target="_blank" rel="noopener noreferrer">打开调试页</a>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div>
+          <div class="title">智能学业问答</div>
+          <div class="status" id="status-tag">系统就绪</div>
+        </div>
+        <div class="top-actions">
+          <button class="ghost-btn" id="clear-btn">清空当前会话</button>
+          <button class="ghost-btn" id="mobile-new-btn">新建会话</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="chat-wrap">
+      <section class="messages" id="chat-box"></section>
+    </main>
+  </div>
+
+  <section class="composer">
+    <div class="composer-row">
+      <input id="query" type="text" placeholder="输入你的问题，例如：人工智能专业毕业学分要求是什么？" autocomplete="off" />
+      <button class="ghost-btn" id="debug-link-btn" onclick="window.open('/debug', '_blank')">调试参数</button>
+      <button class="send-btn" id="send-btn">发送</button>
+    </div>
+  </section>
+
+  <div class="source-modal" id="source-modal">
+    <div class="source-modal-content">
+      <div class="source-modal-header">
+        <div id="source-modal-title">原文预览</div>
+        <button class="ghost-btn" id="close-source-modal-btn">关闭</button>
+      </div>
+      <div class="source-modal-body" id="source-modal-body">正在加载原文...</div>
+    </div>
+  </div>
+
+  <script>
+    // 前端功能分区：
+    // 1. 会话管理：localStorage 保存多轮会话与当前会话 ID。
+    // 2. 问答请求：sendMessage 调用 `/chat/stream` 并实时渲染流式回答。
+    // 3. 溯源展示：renderAnswer / buildSourcesHtml 解析后端来源并支持原文预览。
+    // 4. 调试联动：BroadcastChannel 把检索过程同步给 `/debug` 页面。
+    const chatBox = document.getElementById('chat-box');
+    const queryInput = document.getElementById('query');
+    const sendBtn = document.getElementById('send-btn');
+    const clearBtn = document.getElementById('clear-btn');
+    const newChatBtn = document.getElementById('new-chat-btn');
+    const mobileNewBtn = document.getElementById('mobile-new-btn');
+    const sessionList = document.getElementById('session-list');
+    const statusTag = document.getElementById('status-tag');
+
+    const DEBUG_START = '<<<DEBUG_JSON_START>>>';
+    const DEBUG_END = '<<<DEBUG_JSON_END>>>';
+    const SOURCES_START = '<<<SOURCES_START>>>';
+    const SOURCES_END = '<<<SOURCES_END>>>';
+    const SOURCES_JSON_START = '<<<SOURCES_JSON_START>>>';
+    const SOURCES_JSON_END = '<<<SOURCES_JSON_END>>>';
+    // 与调试页共享的跨标签实时通道名称。
+    const LIVE_CHANNEL_NAME = 'rag_live_channel_v1';
+
+    // 会话列表与当前激活会话都保存在浏览器本地，刷新页面后可恢复。
+    const STORAGE_KEY = 'rag_chat_sessions_v1';
+    const ACTIVE_KEY = 'rag_chat_active_id_v1';
+    const RETRIEVAL_OPTIONS_KEY = 'rag_retrieval_options_v1';
+
+    let sessions = [];
+    let activeSessionId = null;
+    let sourcePreviewData = [];
+    const liveChannel = typeof BroadcastChannel !== 'undefined'
+      ? new BroadcastChannel(LIVE_CHANNEL_NAME)
+      : null;
+    const sourceModal = document.getElementById('source-modal');
+    const sourceModalTitle = document.getElementById('source-modal-title');
+    const sourceModalBody = document.getElementById('source-modal-body');
+    const closeSourceModalBtn = document.getElementById('close-source-modal-btn');
+
+    // 把问答流式过程广播给 /debug 页面，实现实时联动调试。
+    function broadcastLiveEvent(event) {
+      if (!liveChannel) return;
+      liveChannel.postMessage({
+        source: 'chat_page',
+        ...event
+      });
+    }
+
+    function nowText(ts) {
+      const d = new Date(ts);
+      const month = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      const hour = String(d.getHours()).padStart(2, '0');
+      const minute = String(d.getMinutes()).padStart(2, '0');
+      return `${month}-${day} ${hour}:${minute}`;
+    }
+
+    function saveSessions() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(sessions));
+      if (activeSessionId != null) {
+        localStorage.setItem(ACTIVE_KEY, String(activeSessionId));
+      }
+    }
+
+    function getSharedRetrievalOptions() {
+      // 与 /debug 页面共用同一份检索参数，老师现场切换开关后主页面会自动使用。
+      const defaults = {
+        search_type: 'hybrid',
+        top_k: 6,
+        multi_query: true,
+        hyde: true,
+        rerank: true
+      };
+      try {
+        const raw = localStorage.getItem(RETRIEVAL_OPTIONS_KEY);
+        if (!raw) return defaults;
+        const parsed = JSON.parse(raw);
+        return {
+          search_type: ['hybrid', 'mmr', 'similarity'].includes(parsed.search_type) ? parsed.search_type : defaults.search_type,
+          top_k: Number(parsed.top_k) >= 3 && Number(parsed.top_k) <= 12 ? Number(parsed.top_k) : defaults.top_k,
+          multi_query: Boolean(parsed.multi_query),
+          hyde: Boolean(parsed.hyde),
+          rerank: Boolean(parsed.rerank)
+        };
+      } catch (error) {
+        return defaults;
+      }
+    }
+
+    function generateSessionTitle(query) {
+      const cleaned = String(query || '')
+        .replace(/[\r\n]+/g, ' ')
+        .replace(/[？?！!。,.，：:；;]+$/g, '')
+        .trim();
+      if (!cleaned) return '新会话';
+      return cleaned.length > 20 ? `${cleaned.slice(0, 20)}...` : cleaned;
+    }
+
+    // 从 localStorage 读取会话列表，首次进入自动创建一个新会话。
+    function loadSessions() {
+      try {
+        sessions = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+      } catch (error) {
+        sessions = [];
+      }
+
+      const savedActive = Number(localStorage.getItem(ACTIVE_KEY));
+      if (savedActive && sessions.some(s => s.id === savedActive)) {
+        activeSessionId = savedActive;
+      } else {
+        activeSessionId = null;
+      }
+
+      if (!sessions.length) {
+        createNewSession();
+        return;
+      }
+
+      if (activeSessionId == null) {
+        activeSessionId = sessions[0].id;
+      }
+
+      // 历史数据兼容：旧会话若标题仍是“新会话”，用首条用户消息自动补标题。
+      sessions.forEach(session => {
+        if (session.title && session.title !== '新会话') return;
+        const firstUser = (session.messages || []).find(m => m.role === 'user');
+        if (firstUser && firstUser.content) {
+          session.title = generateSessionTitle(firstUser.content);
+        }
+      });
+      saveSessions();
+
+      renderSessionList();
+      renderActiveMessages();
+    }
+
+    // 新建会话：前端生成会话 ID，并附带一条欢迎消息作为初始内容。
+    function createNewSession() {
+      const id = Date.now();
+      const item = {
+        id,
+        title: '新会话',
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        messages: [
+          {
+            role: 'assistant',
+            type: 'assistant_raw',
+            content: '你好，我可以回答培养方案、学生手册和你上传文档相关的问题。发送问题后可点击“查看溯源”展开证据内容。'
+          }
+        ]
+      };
+
+      sessions.unshift(item);
+      activeSessionId = id;
+      saveSessions();
+      renderSessionList();
+      renderActiveMessages();
+      queryInput.focus();
+    }
+
+    function getActiveSession() {
+      return sessions.find(s => s.id === activeSessionId) || null;
+    }
+
+    function switchSession(id) {
+      activeSessionId = id;
+      saveSessions();
+      renderSessionList();
+      renderActiveMessages();
+    }
+
+    async function deleteSession(id) {
+      // 删除前端会话的同时，通知后端清掉对应 conversation_id 的历史。
+      const target = sessions.find(s => s.id === id);
+      if (!target) {
+        return;
+      }
+
+      sessions = sessions.filter(s => s.id !== id);
+
+      if (!sessions.length) {
+        createNewSession();
+      } else if (activeSessionId === id) {
+        activeSessionId = sessions[0].id;
+      }
+
+      saveSessions();
+      renderSessionList();
+      renderActiveMessages();
+
+      try {
+        await fetch(`/clear_history?conversation_id=${id}`);
+      } catch (error) {
+      }
+    }
+
+    function renderSessionList() {
+      // 左侧会话列表渲染入口：标题、更新时间、删除按钮都在这里生成。
+      sessionList.innerHTML = '';
+      sessions.forEach(session => {
+        const btn = document.createElement('button');
+        btn.className = `session-item${session.id === activeSessionId ? ' active' : ''}`;
+        btn.type = 'button';
+
+        const left = document.createElement('div');
+        left.style.minWidth = '0';
+
+        const title = document.createElement('div');
+        title.className = 'session-title';
+        title.textContent = session.title || '新会话';
+
+        const time = document.createElement('div');
+        time.className = 'session-time';
+        time.textContent = nowText(session.updatedAt || session.createdAt || Date.now());
+
+        left.appendChild(title);
+        left.appendChild(time);
+
+        const del = document.createElement('button');
+        del.className = 'delete-session-btn';
+        del.type = 'button';
+        del.textContent = '删除';
+        del.addEventListener('click', event => {
+          event.stopPropagation();
+          deleteSession(session.id);
+        });
+
+        btn.appendChild(left);
+        btn.appendChild(del);
+
+        btn.addEventListener('click', () => switchSession(session.id));
+        sessionList.appendChild(btn);
+      });
+    }
+
+    function appendMessageNode(role, html, asHtml = false, id = '') {
+      // 新增一条聊天气泡；role 控制左右位置，asHtml 控制是否渲染 Markdown/溯源 HTML。
+      const row = document.createElement('div');
+      row.className = `msg-row ${role}`;
+
+      const msg = document.createElement('div');
+      msg.className = 'msg';
+      if (id) msg.id = id;
+
+      if (asHtml) {
+        msg.innerHTML = html;
+      } else {
+        msg.textContent = html;
+      }
+
+      row.appendChild(msg);
+      chatBox.appendChild(row);
+      chatBox.scrollTop = chatBox.scrollHeight;
+      return msg;
+    }
+
+    function renderActiveMessages() {
+      // 切换会话时把本地保存的消息重新渲染到中间聊天区。
+      chatBox.innerHTML = '';
+      const session = getActiveSession();
+      if (!session) {
+        return;
+      }
+
+      session.messages.forEach(item => {
+        if (item.role === 'user') {
+          appendMessageNode('user', item.content, false);
+        } else {
+          const html = item.type === 'assistant_raw' ? renderAnswer(item.content) : item.content;
+          const node = appendMessageNode('assistant', html, true);
+          bindSourceToggle(node);
+        }
+      });
+    }
+
+    function extractSection(text, startTag, endTag) {
+      // 从后端流式文本中截取 DEBUG_JSON、SOURCES_JSON 等隐藏段。
+      const start = text.indexOf(startTag);
+      const end = text.indexOf(endTag);
+      if (start === -1 || end === -1 || end <= start) return '';
+      return text.slice(start + startTag.length, end).trim();
+    }
+
+    function stripSection(text, startTag, endTag) {
+      // 渲染答案前要移除隐藏段，避免用户看到调试 JSON。
+      const start = text.indexOf(startTag);
+      const end = text.indexOf(endTag);
+      if (start === -1 || end === -1 || end <= start) return text;
+      return (text.slice(0, start) + text.slice(end + endTag.length)).trim();
+    }
+
+    function escapeHtml(value) {
+      return String(value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    async function parseResponsePayload(response) {
+      const rawText = await response.text();
+      if (!rawText) return {};
+
+      try {
+        return JSON.parse(rawText);
+      } catch (error) {
+        return {
+          status: 'error',
+          message: rawText
+        };
+      }
+    }
+
+    function pickErrorMessage(payload, fallback) {
+      if (!payload) return fallback;
+      if (typeof payload.detail === 'string') return payload.detail;
+      if (Array.isArray(payload.detail)) return payload.detail.map(item => item.msg || JSON.stringify(item)).join('；');
+      return payload.message || fallback;
+    }
+
+    // 优先解析后端返回的结构化溯源 JSON，便于后续“原文预览”。
+    function parseSourcesJson(rawText) {
+      const jsonText = extractSection(rawText, SOURCES_JSON_START, SOURCES_JSON_END);
+      if (!jsonText) return [];
+      try {
+        const parsed = JSON.parse(jsonText);
+        return Array.isArray(parsed) ? parsed : [];
+      } catch (error) {
+        return [];
+      }
+    }
+
+    async function openSourcePreview(index) {
+      // 点击“查看原文”后，根据 sources JSON 中的 file_path/page 请求后端预览接口。
+      const source = sourcePreviewData[index];
+      if (!source || !source.file_path) {
+        sourceModalTitle.textContent = '原文预览';
+        sourceModalBody.textContent = '未找到可预览的原文路径。';
+        sourceModal.style.display = 'flex';
+        return;
+      }
+
+      sourceModalTitle.textContent = `${source.source_file || '原文'} | 第${source.page || 'N/A'}页`;
+      sourceModalBody.textContent = '正在加载原文...';
+      sourceModal.style.display = 'flex';
+
+      try {
+        const response = await fetch('/source/preview', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            file_path: source.file_path,
+            page: source.page,
+            source_file: source.source_file
+          })
+        });
+        const result = await parseResponsePayload(response);
+        if (!response.ok || result.status === 'error') {
+          throw new Error(pickErrorMessage(result, `预览失败，HTTP ${response.status}`));
+        }
+        sourceModalBody.textContent = result.content || '该位置未提取到可读原文。';
+      } catch (error) {
+        sourceModalBody.textContent = `加载失败：${error.message}`;
+      }
+    }
+
+    function buildSourcesHtml(sourcesData, sourceText) {
+      // 把后端返回的结构化来源渲染成“查看溯源”折叠面板。
+      if (!sourcesData.length && !sourceText) return '';
+
+      if (!sourcesData.length) {
+        const fallbackText = sourceText && sourceText.trim()
+          ? sourceText
+          : '暂无命中文档。请先确认知识库已有数据（可去 /debug 上传文档并重建索引），再重新提问。';
+        return `
+          <button class="source-toggle" type="button">查看溯源</button>
+          <div class="source-panel"><div class="source-item">${escapeHtml(fallbackText)}</div></div>
+        `;
+      }
+
+      const itemsHtml = sourcesData.map((item, index) => {
+        const snippet = (item.snippet || '无片段').replace(/^\s+/, '');
+        return `
+          <div class="source-item">
+            <div class="source-title">[${index + 1}] ${escapeHtml((item.college || '未知学院') + '-' + (item.major || '未知专业'))} | ${escapeHtml(item.source_file || '未知文件')} | 第${escapeHtml(String(item.page || 'N/A'))}页</div>
+            <div class="source-snippet">${escapeHtml(snippet)}</div>
+            <button class="preview-btn" type="button" data-source-index="${index}">查看原文</button>
+          </div>
+        `;
+      }).join('');
+
+      return `
+        <button class="source-toggle" type="button">查看溯源（${sourcesData.length}）</button>
+        <div class="source-panel">${itemsHtml}</div>
+      `;
+    }
+
+    // 流式文本里会混有调试段/溯源段，这里只渲染最终答案并拼接溯源区。
+    function renderAnswer(rawText) {
+      const sourceText = extractSection(rawText, SOURCES_START, SOURCES_END);
+      const sourcesData = parseSourcesJson(rawText);
+      sourcePreviewData = sourcesData;
+      let answerText = stripSection(rawText, DEBUG_START, DEBUG_END);
+      answerText = stripSection(answerText, SOURCES_START, SOURCES_END);
+      answerText = stripSection(answerText, SOURCES_JSON_START, SOURCES_JSON_END);
+      return marked.parse(answerText || '') + buildSourcesHtml(sourcesData, sourceText);
+    }
+
+    function bindSourceToggle(container) {
+      // 给本条回答内的“查看溯源/查看原文”按钮绑定交互事件。
+      const btn = container.querySelector('.source-toggle');
+      const panel = container.querySelector('.source-panel');
+      if (!btn || !panel) return;
+
+      btn.addEventListener('click', () => {
+        const open = panel.style.display === 'block';
+        panel.style.display = open ? 'none' : 'block';
+        btn.textContent = open
+          ? btn.textContent.replace('收起溯源', '查看溯源')
+          : btn.textContent.replace('查看溯源', '收起溯源');
+      });
+
+      const previewButtons = container.querySelectorAll('.preview-btn');
+      previewButtons.forEach(button => {
+        button.addEventListener('click', () => {
+          const index = Number(button.dataset.sourceIndex);
+          if (Number.isNaN(index)) return;
+          openSourcePreview(index);
+        });
+      });
+    }
+
+    function updateSessionTitleByFirstQuestion(session, query) {
+      if (!session) return;
+      // 像 GPT 一样：在会话刚开始时，使用首轮用户问题自动命名。
+      const userCount = (session.messages || []).filter(m => m.role === 'user').length;
+      if (userCount <= 1 || !session.title || session.title === '新会话') {
+        session.title = generateSessionTitle(query);
+      }
+    }
+
+    // 主发送流程：更新本地会话 -> 调用后端流式接口 -> 同步广播到调试页。
+    async function sendMessage() {
+      const query = queryInput.value.trim();
+      if (!query) return;
+
+      const session = getActiveSession();
+      if (!session) return;
+      const streamId = `${session.id}-${Date.now()}`;
+
+      appendMessageNode('user', query, false);
+      session.messages.push({ role: 'user', type: 'text', content: query });
+      updateSessionTitleByFirstQuestion(session, query);
+      session.updatedAt = Date.now();
+      saveSessions();
+      renderSessionList();
+
+      queryInput.value = '';
+      statusTag.textContent = '正在检索与生成';
+      broadcastLiveEvent({
+        type: 'qa_stream_start',
+        streamId,
+        sessionId: session.id,
+        query
+      });
+
+      const typingId = `typing-${Date.now()}`;
+      appendMessageNode('assistant', '<div class="typing"><span></span><span></span><span></span></div>', true, typingId);
+      const requestStart = performance.now();
+      let firstChunkAt = null;
+
+      function buildPerformanceSnapshot(doneAt = performance.now()) {
+        // 这些耗时会同步给 /debug 页面，用来展示首字节、生成和总耗时。
+        return {
+          scene: query,
+          firstByteMs: firstChunkAt == null ? null : firstChunkAt - requestStart,
+          generationMs: firstChunkAt == null ? null : doneAt - firstChunkAt,
+          totalMs: doneAt - requestStart
+        };
+      }
+
+      try {
+        const response = await fetch('/chat/stream', {
+          // 对应后端 rag_0319/app.py 的 stream_response 接口。
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            query,
+            conversation_id: session.id,
+            options: getSharedRetrievalOptions()
+          })
+        });
+
+        if (!response.ok) throw new Error('请求失败');
+
+        const typingNode = document.getElementById(typingId);
+        if (typingNode && typingNode.parentElement) typingNode.parentElement.remove();
+
+        const aiNode = appendMessageNode('assistant', '', false, `ai-${Date.now()}`);
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder('utf-8');
+        let fullText = '';
+
+        while (true) {
+          // 流式读取后端 chunk：每来一段就重新渲染答案，所以页面会逐字更新。
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (firstChunkAt == null) firstChunkAt = performance.now();
+          fullText += decoder.decode(value, { stream: true });
+          aiNode.innerHTML = renderAnswer(fullText);
+          chatBox.scrollTop = chatBox.scrollHeight;
+          broadcastLiveEvent({
+            type: 'qa_stream_update',
+            streamId,
+            sessionId: session.id,
+            query,
+            fullText,
+            performance: buildPerformanceSnapshot()
+          });
+        }
+
+        bindSourceToggle(aiNode);
+        // 完整回答保存到当前会话；下一轮刷新页面或切换会话时仍能恢复。
+        const doneAt = performance.now();
+        broadcastLiveEvent({
+          type: 'qa_stream_done',
+          streamId,
+          sessionId: session.id,
+          query,
+          fullText,
+          performance: buildPerformanceSnapshot(doneAt)
+        });
+        const active = getActiveSession();
+        if (active && active.id === session.id) {
+          active.messages.push({ role: 'assistant', type: 'assistant_raw', content: fullText });
+          active.updatedAt = Date.now();
+          saveSessions();
+          renderSessionList();
+        }
+
+        statusTag.textContent = '系统就绪';
+      } catch (error) {
+        const typingNode = document.getElementById(typingId);
+        if (typingNode && typingNode.parentElement) typingNode.parentElement.remove();
+
+        appendMessageNode('assistant', '请求失败，请检查后端服务是否正常。', false);
+        const active = getActiveSession();
+        if (active) {
+          active.messages.push({ role: 'assistant', type: 'assistant_raw', content: '请求失败，请检查后端服务是否正常。' });
+          active.updatedAt = Date.now();
+          saveSessions();
+        }
+        broadcastLiveEvent({
+          type: 'qa_stream_error',
+          streamId,
+          sessionId: session.id,
+          query,
+          message: '请求失败，请检查后端服务是否正常。'
+        });
+        statusTag.textContent = '请求失败';
+      }
+    }
+
+    async function clearCurrentConversation() {
+      const session = getActiveSession();
+      if (!session) return;
+
+      try {
+        await fetch(`/clear_history?conversation_id=${session.id}`);
+      } catch (error) {
+      }
+
+      session.messages = [
+        {
+          role: 'assistant',
+          type: 'assistant_raw',
+          content: '对话已清空，你可以继续提问。'
+        }
+      ];
+      session.title = '新会话';
+      session.updatedAt = Date.now();
+
+      saveSessions();
+      renderSessionList();
+      renderActiveMessages();
+      statusTag.textContent = '系统就绪';
+    }
+
+    sendBtn.addEventListener('click', sendMessage);
+    clearBtn.addEventListener('click', clearCurrentConversation);
+    newChatBtn.addEventListener('click', createNewSession);
+    mobileNewBtn.addEventListener('click', createNewSession);
+
+    queryInput.addEventListener('keydown', event => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        sendMessage();
+      }
+    });
+
+    closeSourceModalBtn.addEventListener('click', () => {
+      sourceModal.style.display = 'none';
+    });
+
+    sourceModal.addEventListener('click', event => {
+      if (event.target === sourceModal) {
+        sourceModal.style.display = 'none';
+      }
+    });
+
+    loadSessions();
+  </script>
+</body>
+</html>
