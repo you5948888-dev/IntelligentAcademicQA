@@ -4,6 +4,7 @@
 - 智能体注册
 - 任务分发
 - 结果聚合
+- 路由判断
 """
 
 from typing import Optional, Any, Dict, List
@@ -24,8 +25,8 @@ class AgentCoordinator:
         # 注册智能体
         coordinator.register_agent(QAAgent())
         
-        # 处理请求
-        result = coordinator.process("qa", {"query": "什么是RAG？"})
+        # 处理请求（带路由）
+        result = coordinator.process_with_routing(query, context)
     """
     
     _instance: Optional["AgentCoordinator"] = None
@@ -104,42 +105,105 @@ class AgentCoordinator:
             raise ExceptionFactory.wrap_exception(e)
     
     @classmethod
-    def process_pipeline(cls, input_data: Dict[str, Any]) -> Dict[str, Any]:
-        """流水线处理。
-        
-        按顺序执行多个智能体：
-        1. QA智能体生成回答
-        2. Reviewer智能体审核回答
+    def process_with_routing(cls, query: str, context: Dict[str, Any]) -> Dict[str, Any]:
+        """根据路由决定处理方式。
         
         Args:
-            input_data: 输入数据
+            query: 用户问题
+            context: 上下文信息
             
         Returns:
             处理结果
         """
-        if not cls._initialized:
-            cls.initialize()
+        from .router import AgentRouter
         
-        results = {}
+        # 判断是否使用多智能体
+        if AgentRouter.should_use_agents(query):
+            logger.info("使用多智能体流程")
+            return cls.process_complex(query, context)
+        else:
+            logger.info("使用简单RAG流程")
+            return cls.process_simple(query, context)
+    
+    @classmethod
+    def process_simple(cls, query: str, context: Dict[str, Any]) -> Dict[str, Any]:
+        """简单流程：只用QA智能体。
         
-        # 1. QA智能体
-        qa_result = cls.process("qa", input_data)
-        results["qa"] = qa_result
-        
-        # 2. 审核智能体（如果QA成功）
-        if qa_result.get("status") == "success":
-            review_input = {
-                "answer": qa_result.get("answer", ""),
-                "context": input_data.get("context", ""),
-            }
-            review_result = cls.process("reviewer", review_input)
-            results["review"] = review_result
+        Args:
+            query: 用户问题
+            context: 上下文信息
             
-            # 如果审核不通过，可以重新生成
-            if review_result.get("status") == "success":
+        Returns:
+            处理结果
+        """
+        result = cls.process("qa", {"query": query, **context})
+        result["mode"] = "simple"
+        return result
+    
+    @classmethod
+    def process_complex(cls, query: str, context: Dict[str, Any]) -> Dict[str, Any]:
+        """复杂流程：多智能体协作。
+        
+        流程：
+        1. QA智能体生成回答
+        2. 审核智能体验证质量（如果启用）
+        3. 推荐智能体生成推荐（如果启用）
+        
+        Args:
+            query: 用户问题
+            context: 上下文信息
+            
+        Returns:
+            处理结果
+        """
+        from .router import AgentRouter
+        
+        enabled_agents = AgentRouter.get_enabled_agents()
+        results = {
+            "mode": "multi_agent",
+            "enabled_agents": enabled_agents,
+        }
+        
+        # 1. QA智能体生成回答（必选）
+        qa_result = cls.process("qa", {"query": query, **context})
+        results["qa"] = qa_result
+        results["answer"] = qa_result.get("answer", "")
+        
+        # 2. 审核智能体（如果启用）
+        if "reviewer" in enabled_agents and qa_result.get("status") == "success":
+            try:
+                review_result = cls.process("reviewer", {
+                    "answer": qa_result.get("answer", ""),
+                    "context": context.get("retrieval_context", ""),
+                    "query": query,
+                })
+                results["review"] = review_result
+                
+                # 检查审核结果
                 review = review_result.get("review", {})
-                if not review.get("is_valid", True):
-                    logger.warning("回答审核未通过，可能需要重新生成")
+                if review.get("is_valid") is False:
+                    results["need_regenerate"] = True
+                    results["review_suggestions"] = review.get("suggestions", [])
+                    logger.warning(f"审核未通过: {review.get('suggestions', [])}")
+                else:
+                    results["confidence"] = review.get("confidence", 0.8)
+            except Exception as e:
+                logger.error(f"审核智能体失败: {e}")
+                # 审核失败不影响返回结果
+                results["review"] = {"status": "error", "error": str(e)}
+        
+        # 3. 推荐智能体（如果启用）
+        if "recommender" in enabled_agents:
+            try:
+                recommend_result = cls.process("recommender", {
+                    "query": query,
+                    "context": context,
+                    "history": context.get("history", []),
+                })
+                results["recommendations"] = recommend_result.get("recommendations", [])
+            except Exception as e:
+                logger.error(f"推荐智能体失败: {e}")
+                results["recommendations"] = []
         
         return results
     

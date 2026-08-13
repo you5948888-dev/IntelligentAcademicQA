@@ -17,6 +17,7 @@ from .middleware import register_exception_handlers, register_request_logging
 from .api.conversation_api import router as conversation_router
 from .api.feedback_api import router as feedback_router
 from .api.knowledge_base_api import router as knowledge_base_router
+from .api.agent_api import router as agent_router
 
 
 # 初始化日志
@@ -76,6 +77,7 @@ def create_app() -> FastAPI:
     app.include_router(conversation_router)
     app.include_router(feedback_router)
     app.include_router(knowledge_base_router)
+    app.include_router(agent_router)
     
     logger.info("FastAPI应用创建完成")
     

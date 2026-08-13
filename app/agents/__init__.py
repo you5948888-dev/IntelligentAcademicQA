@@ -7,10 +7,12 @@
 - 推荐智能体（RecommenderAgent）
 - 审核智能体（ReviewerAgent）
 - 智能体协调器（AgentCoordinator）
+- 智能体路由器（AgentRouter）
 """
 
 from .base_agent import BaseAgent, AgentRole, QAAgent, DocAnalyzerAgent, RecommenderAgent, ReviewerAgent
 from .coordinator import AgentCoordinator, get_coordinator
+from .router import AgentRouter
 
 __all__ = [
     "BaseAgent",
@@ -21,4 +23,5 @@ __all__ = [
     "ReviewerAgent",
     "AgentCoordinator",
     "get_coordinator",
+    "AgentRouter",
 ]

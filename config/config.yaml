@@ -43,6 +43,16 @@ database:
   url: "sqlite:///data/app.db"
   echo: false
 
+# ---- 多智能体配置 ----
+multi_agent:
+  enabled: true                    # 是否启用多智能体
+  mode: "auto"                     # auto/always/never
+  complexity_threshold: 0.6        # 复杂度阈值（0-1）
+  enabled_agents:                  # 启用的智能体列表
+    - qa                           # 问答智能体（必选）
+    - reviewer                     # 审核智能体
+    - recommender                  # 推荐智能体
+
 # ---- 日志配置 ----
 logging:
   level: "INFO"
