@@ -6,6 +6,8 @@
 - 配置工厂（ConfigFactory）
 - 数据库工厂（DatabaseFactory）
 - LLM工厂（LLMFactory）
+- 缓存工厂（CacheFactory）
+- 认证服务（AuthService）
 """
 
 from .logger import LoggerFactory, get_logger
