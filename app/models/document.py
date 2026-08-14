@@ -1,16 +1,16 @@
-ï»¿"""æ–‡æ¡£æ¨¡å‹ã€‚"""
+"""ÎÄµµÄ£ĞÍ¡£"""
 
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import Column, Integer, String, DateTime, Boolean, Text, Float
+from sqlalchemy import Column, Integer, String, DateTime, Boolean, Text, Float, ForeignKey
 from sqlalchemy.orm import relationship
 
 from ..core.database import Base
 
 
 class Document(Base):
-    """æ–‡æ¡£è¡¨ã€‚"""
+    """ÎÄµµ±í¡£"""
     
     __tablename__ = "documents"
     
@@ -18,23 +18,23 @@ class Document(Base):
     filename = Column(String(255), nullable=False, index=True)
     original_filename = Column(String(255), nullable=False)
     file_path = Column(String(500), nullable=False)
-    file_size = Column(Integer, nullable=True)  # æ–‡ä»¶å¤§å°ï¼ˆå­—èŠ‚ï¼‰
-    file_type = Column(String(50), nullable=True)  # æ–‡ä»¶ç±»å‹
-    chunk_count = Column(Integer, default=0)  # åˆ‡å—æ•°é‡
+    file_size = Column(Integer, nullable=True)  # ÎÄ¼ş´óĞ¡£¨×Ö½Ú£©
+    file_type = Column(String(50), nullable=True)  # ÎÄ¼şÀàĞÍ
+    chunk_count = Column(Integer, default=0)  # ÇĞ¿éÊıÁ¿
     status = Column(String(20), default="pending")  # pending, processing, completed, failed
     error_message = Column(Text, nullable=True)
-    uploaded_by = Column(Integer, nullable=True)  # ä¸Šä¼ ç”¨æˆ·ID
+    uploaded_by = Column(Integer, nullable=True)  # ÉÏ´«ÓÃ»§ID
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     
-    # å…³ç³»
+    # ¹ØÏµ
     feedbacks = relationship("Feedback", back_populates="document", lazy="dynamic")
     
     def __repr__(self):
         return f"<Document(id={self.id}, filename='{self.filename}')>"
     
     def to_dict(self):
-        """è½¬æ¢ä¸ºå­—å…¸ã€‚"""
+        """×ª»»Îª×Öµä¡£"""
         return {
             "id": self.id,
             "filename": self.filename,
@@ -52,27 +52,27 @@ class Document(Base):
 
 
 class Feedback(Base):
-    """åé¦ˆè¡¨ã€‚"""
+    """·´À¡±í¡£"""
     
     __tablename__ = "feedbacks"
     
     id = Column(Integer, primary_key=True, autoincrement=True)
-    message_id = Column(Integer, nullable=True, index=True)  # å…³è”çš„æ¶ˆæ¯ID
+    message_id = Column(Integer, nullable=True, index=True)  # ¹ØÁªµÄÏûÏ¢ID
     document_id = Column(Integer, ForeignKey("documents.id"), nullable=True, index=True)
     user_id = Column(Integer, nullable=True, index=True)
-    rating = Column(Integer, nullable=True)  # 1-5è¯„åˆ†
-    comment = Column(Text, nullable=True)  # è¯„è®º
+    rating = Column(Integer, nullable=True)  # 1-5ÆÀ·Ö
+    comment = Column(Text, nullable=True)  # ÆÀÂÛ
     feedback_type = Column(String(20), default="rating")  # rating, correction, suggestion
     created_at = Column(DateTime, default=datetime.utcnow)
     
-    # å…³ç³»
+    # ¹ØÏµ
     document = relationship("Document", back_populates="feedbacks")
     
     def __repr__(self):
         return f"<Feedback(id={self.id}, rating={self.rating})>"
     
     def to_dict(self):
-        """è½¬æ¢ä¸ºå­—å…¸ã€‚"""
+        """×ª»»Îª×Öµä¡£"""
         return {
             "id": self.id,
             "message_id": self.message_id,
