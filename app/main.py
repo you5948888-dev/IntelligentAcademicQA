@@ -24,6 +24,7 @@ from .api.advanced_api import router as advanced_router
 from .api.evaluation_api import router as evaluation_router
 from .api.model_api import router as model_router
 from .api.chat_api import router as chat_router
+from .api.profile_api import router as profile_router
 
 
 # 初始化日志
@@ -104,14 +105,19 @@ def create_app() -> FastAPI:
     app.include_router(agent_router)
     app.include_router(advanced_router)
     app.include_router(evaluation_router)
+    app.include_router(profile_router)
     
     # 静态文件
     app.mount("/static", StaticFiles(directory="templates"), name="static")
     
-    # 首页
+    # 页面路由
     @app.get("/")
     async def index():
         return FileResponse("templates/agentflow.html")
+    
+    @app.get("/admin/knowledge")
+    async def knowledge_admin():
+        return FileResponse("templates/knowledge_admin.html")
     
     logger.info("FastAPI应用创建完成")
     

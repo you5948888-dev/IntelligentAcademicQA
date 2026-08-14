@@ -1,0 +1,399 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>知识库管理 - AgentFlow</title>
+    <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+</head>
+<body class="bg-gray-100 min-h-screen">
+    <!-- 导航栏 -->
+    <nav class="bg-white shadow-sm">
+        <div class="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between">
+            <div class="flex items-center space-x-4">
+                <a href="/" class="text-xl font-bold text-indigo-600">
+                    <i class="fas fa-robot mr-2"></i>AgentFlow
+                </a>
+                <span class="text-gray-400">|</span>
+                <span class="text-gray-600">知识库管理</span>
+            </div>
+            <a href="/" class="text-gray-600 hover:text-indigo-600">
+                <i class="fas fa-arrow-left mr-1"></i>返回问答
+            </a>
+        </div>
+    </nav>
+
+    <div class="max-w-7xl mx-auto px-4 py-8">
+        <!-- 统计卡片 -->
+        <div class="grid grid-cols-4 gap-4 mb-8">
+            <div class="bg-white rounded-lg shadow p-6">
+                <div class="text-sm text-gray-500">总文档数</div>
+                <div class="text-2xl font-bold text-indigo-600" id="totalDocs">-</div>
+            </div>
+            <div class="bg-white rounded-lg shadow p-6">
+                <div class="text-sm text-gray-500">已完成</div>
+                <div class="text-2xl font-bold text-green-600" id="completedDocs">-</div>
+            </div>
+            <div class="bg-white rounded-lg shadow p-6">
+                <div class="text-sm text-gray-500">总切块数</div>
+                <div class="text-2xl font-bold text-blue-600" id="totalChunks">-</div>
+            </div>
+            <div class="bg-white rounded-lg shadow p-6">
+                <div class="text-sm text-gray-500">存储大小</div>
+                <div class="text-2xl font-bold text-purple-600" id="totalSize">-</div>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-3 gap-8">
+            <!-- 左侧：上传区域 -->
+            <div class="col-span-1">
+                <div class="bg-white rounded-lg shadow p-6">
+                    <h2 class="text-lg font-semibold mb-4">
+                        <i class="fas fa-upload mr-2 text-indigo-600"></i>上传文档
+                    </h2>
+                    
+                    <form id="uploadForm" enctype="multipart/form-data">
+                        <!-- 文件选择 -->
+                        <div class="mb-4">
+                            <label class="block text-sm font-medium text-gray-700 mb-2">选择文件</label>
+                            <div class="border-2 border-dashed border-gray-300 rounded-lg p-6 text-center hover:border-indigo-400 transition">
+                                <input type="file" id="fileInput" name="file" multiple
+                                       class="hidden"
+                                       accept=".pdf,.doc,.docx,.txt,.md"
+                                       onchange="handleFileSelect(this)">
+                                <label for="fileInput" class="cursor-pointer">
+                                    <i class="fas fa-cloud-upload-alt text-3xl text-gray-400 mb-2"></i>
+                                    <div class="text-sm text-gray-500">点击或拖拽文件到此处</div>
+                                    <div class="text-xs text-gray-400 mt-1">支持 PDF、Word、TXT、Markdown</div>
+                                </label>
+                            </div>
+                            <div id="selectedFiles" class="mt-2 text-sm text-gray-600"></div>
+                        </div>
+
+                        <!-- 文档类型 -->
+                        <div class="mb-4">
+                            <label class="block text-sm font-medium text-gray-700 mb-2">文档类型</label>
+                            <select id="docType" name="doc_type" class="w-full border rounded-lg px-3 py-2">
+                                <option value="">自动识别</option>
+                                <option value="training_plan">培养方案</option>
+                                <option value="student_handbook">学生手册</option>
+                                <option value="course_outline">课程大纲</option>
+                                <option value="notice">通知公告</option>
+                                <option value="policy">政策文件</option>
+                                <option value="faq">常见问题</option>
+                            </select>
+                        </div>
+
+                        <!-- 学生层次 -->
+                        <div class="mb-4">
+                            <label class="block text-sm font-medium text-gray-700 mb-2">学生层次</label>
+                            <select id="studentLevel" name="student_level" class="w-full border rounded-lg px-3 py-2">
+                                <option value="">自动识别</option>
+                                <option value="undergraduate">本科生</option>
+                                <option value="graduate">研究生</option>
+                                <option value="doctoral">博士生</option>
+                                <option value="all">通用</option>
+                            </select>
+                        </div>
+
+                        <!-- 学院 -->
+                        <div class="mb-4">
+                            <label class="block text-sm font-medium text-gray-700 mb-2">学院</label>
+                            <select id="college" name="college" class="w-full border rounded-lg px-3 py-2">
+                                <option value="">自动识别</option>
+                            </select>
+                        </div>
+
+                        <!-- 上传按钮 -->
+                        <button type="submit" id="uploadBtn"
+                                class="w-full bg-indigo-600 text-white py-2 rounded-lg hover:bg-indigo-700 transition disabled:opacity-50"
+                                disabled>
+                            <i class="fas fa-upload mr-2"></i>上传
+                        </button>
+                    </form>
+                </div>
+            </div>
+
+            <!-- 右侧：文档列表 -->
+            <div class="col-span-2">
+                <div class="bg-white rounded-lg shadow">
+                    <div class="p-6 border-b">
+                        <div class="flex items-center justify-between">
+                            <h2 class="text-lg font-semibold">
+                                <i class="fas fa-folder mr-2 text-indigo-600"></i>文档列表
+                            </h2>
+                            <div class="flex space-x-2">
+                                <select id="filterType" class="border rounded px-2 py-1 text-sm" onchange="loadDocuments()">
+                                    <option value="">全部类型</option>
+                                    <option value="training_plan">培养方案</option>
+                                    <option value="student_handbook">学生手册</option>
+                                    <option value="course_outline">课程大纲</option>
+                                </select>
+                                <select id="filterStatus" class="border rounded px-2 py-1 text-sm" onchange="loadDocuments()">
+                                    <option value="">全部状态</option>
+                                    <option value="completed">已完成</option>
+                                    <option value="pending">待处理</option>
+                                    <option value="failed">失败</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div id="documentList" class="divide-y">
+                        <!-- 动态加载 -->
+                        <div class="p-6 text-center text-gray-500">加载中...</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 初始化
+        document.addEventListener('DOMContentLoaded', function() {
+            loadColleges();
+            loadStatistics();
+            loadDocuments();
+        });
+
+        // 加载学院列表
+        async function loadColleges() {
+            try {
+                const response = await fetch('/api/knowledge-base/colleges');
+                const data = await response.json();
+                
+                if (data.status === 'success') {
+                    const select = document.getElementById('college');
+                    data.data.forEach(college => {
+                        const option = document.createElement('option');
+                        option.value = college;
+                        option.textContent = college;
+                        select.appendChild(option);
+                    });
+                }
+            } catch (error) {
+                console.error('加载学院列表失败:', error);
+            }
+        }
+
+        // 加载统计信息
+        async function loadStatistics() {
+            try {
+                const response = await fetch('/api/knowledge-base/statistics');
+                const data = await response.json();
+                
+                if (data.status === 'success') {
+                    const stats = data.data;
+                    document.getElementById('totalDocs').textContent = stats.total_documents || 0;
+                    document.getElementById('completedDocs').textContent = stats.status_counts?.completed || 0;
+                    document.getElementById('totalChunks').textContent = stats.total_chunks || 0;
+                    document.getElementById('totalSize').textContent = formatSize(stats.total_size_bytes || 0);
+                }
+            } catch (error) {
+                console.error('加载统计失败:', error);
+            }
+        }
+
+        // 加载文档列表
+        async function loadDocuments() {
+            try {
+                const filterType = document.getElementById('filterType').value;
+                const filterStatus = document.getElementById('filterStatus').value;
+                
+                let url = '/api/knowledge-base/documents?limit=50';
+                if (filterType) url += `&doc_type=${filterType}`;
+                if (filterStatus) url += `&status=${filterStatus}`;
+                
+                const response = await fetch(url);
+                const data = await response.json();
+                
+                if (data.status === 'success') {
+                    renderDocumentList(data.data);
+                }
+            } catch (error) {
+                console.error('加载文档列表失败:', error);
+            }
+        }
+
+        // 渲染文档列表
+        function renderDocumentList(documents) {
+            const container = document.getElementById('documentList');
+            
+            if (!documents || documents.length === 0) {
+                container.innerHTML = '<div class="p-6 text-center text-gray-500">暂无文档</div>';
+                return;
+            }
+            
+            container.innerHTML = documents.map(doc => `
+                <div class="p-4 hover:bg-gray-50 flex items-center justify-between">
+                    <div class="flex items-center space-x-3">
+                        <div class="text-2xl">${getFileIcon(doc.file_type)}</div>
+                        <div>
+                            <div class="font-medium">${doc.filename}</div>
+                            <div class="text-sm text-gray-500">
+                                ${formatSize(doc.file_size)} · ${doc.chunk_count} 个切块 · ${formatDate(doc.created_at)}
+                            </div>
+                        </div>
+                    </div>
+                    <div class="flex items-center space-x-2">
+                        <span class="px-2 py-1 text-xs rounded ${getStatusClass(doc.status)}">
+                            ${getStatusLabel(doc.status)}
+                        </span>
+                        <button onclick="deleteDocument(${doc.id})" 
+                                class="text-red-500 hover:text-red-700 px-2 py-1">
+                            <i class="fas fa-trash"></i>
+                        </button>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        // 处理文件选择
+        function handleFileSelect(input) {
+            const files = input.files;
+            const container = document.getElementById('selectedFiles');
+            const uploadBtn = document.getElementById('uploadBtn');
+            
+            if (files.length > 0) {
+                container.innerHTML = Array.from(files).map(f => 
+                    `<div class="flex items-center space-x-2">
+                        <i class="fas fa-file text-gray-400"></i>
+                        <span>${f.name}</span>
+                    </div>`
+                ).join('');
+                uploadBtn.disabled = false;
+            } else {
+                container.innerHTML = '';
+                uploadBtn.disabled = true;
+            }
+        }
+
+        // 上传文档
+        document.getElementById('uploadForm').addEventListener('submit', async function(e) {
+            e.preventDefault();
+            
+            const fileInput = document.getElementById('fileInput');
+            const files = fileInput.files;
+            
+            if (files.length === 0) {
+                alert('请选择文件');
+                return;
+            }
+            
+            const uploadBtn = document.getElementById('uploadBtn');
+            uploadBtn.disabled = true;
+            uploadBtn.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i>上传中...';
+            
+            try {
+                for (const file of files) {
+                    const formData = new FormData();
+                    formData.append('file', file);
+                    formData.append('doc_type', document.getElementById('docType').value);
+                    formData.append('student_level', document.getElementById('studentLevel').value);
+                    formData.append('college', document.getElementById('college').value);
+                    
+                    const response = await fetch('/api/knowledge-base/upload', {
+                        method: 'POST',
+                        body: formData,
+                    });
+                    
+                    const data = await response.json();
+                    
+                    if (data.status === 'success') {
+                        alert(`上传成功: ${file.name}`);
+                    } else {
+                        alert(`上传失败: ${data.detail || '未知错误'}`);
+                    }
+                }
+                
+                // 刷新列表
+                loadStatistics();
+                loadDocuments();
+                
+                // 清空表单
+                fileInput.value = '';
+                document.getElementById('selectedFiles').innerHTML = '';
+                uploadBtn.disabled = true;
+                
+            } catch (error) {
+                alert('上传失败: ' + error.message);
+            } finally {
+                uploadBtn.disabled = false;
+                uploadBtn.innerHTML = '<i class="fas fa-upload mr-2"></i>上传';
+            }
+        });
+
+        // 删除文档
+        async function deleteDocument(docId) {
+            if (!confirm('确定要删除这个文档吗？')) {
+                return;
+            }
+            
+            try {
+                const response = await fetch(`/api/knowledge-base/documents/${docId}`, {
+                    method: 'DELETE',
+                });
+                
+                const data = await response.json();
+                
+                if (data.status === 'success') {
+                    alert('删除成功');
+                    loadStatistics();
+                    loadDocuments();
+                } else {
+                    alert('删除失败: ' + (data.detail || '未知错误'));
+                }
+            } catch (error) {
+                alert('删除失败: ' + error.message);
+            }
+        }
+
+        // 工具函数
+        function formatSize(bytes) {
+            if (bytes === 0) return '0 B';
+            const k = 1024;
+            const sizes = ['B', 'KB', 'MB', 'GB'];
+            const i = Math.floor(Math.log(bytes) / Math.log(k));
+            return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+        }
+
+        function formatDate(dateStr) {
+            if (!dateStr) return '-';
+            const date = new Date(dateStr);
+            return date.toLocaleDateString('zh-CN');
+        }
+
+        function getFileIcon(fileType) {
+            const icons = {
+                '.pdf': '📄',
+                '.doc': '📝',
+                '.docx': '📝',
+                '.txt': '📃',
+                '.md': '📋',
+            };
+            return icons[fileType] || '📁';
+        }
+
+        function getStatusClass(status) {
+            const classes = {
+                'completed': 'bg-green-100 text-green-800',
+                'pending': 'bg-yellow-100 text-yellow-800',
+                'processing': 'bg-blue-100 text-blue-800',
+                'failed': 'bg-red-100 text-red-800',
+            };
+            return classes[status] || 'bg-gray-100 text-gray-800';
+        }
+
+        function getStatusLabel(status) {
+            const labels = {
+                'completed': '已完成',
+                'pending': '待处理',
+                'processing': '处理中',
+                'failed': '失败',
+            };
+            return labels[status] || status;
+        }
+    </script>
+</body>
+</html>
