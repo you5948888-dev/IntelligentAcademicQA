@@ -1,0 +1,85 @@
+﻿# ============================================================
+# 本地模型配置示例
+# ============================================================
+# 如果你没有公司内网访问权限，可以使用以下配置
+# 使用本地模型或公网API
+
+# ---- 文本大模型 ----
+llm:
+  default: "ollama"
+  
+  models:
+    # 选项1：Ollama本地模型（推荐，免费）
+    ollama:
+      name: "Ollama本地模型"
+      provider: "openai_compatible"
+      api_base: "http://localhost:11434/v1"
+      model: "qwen2:7b"  # 可以换成其他模型
+      max_tokens: 2048
+      temperature: 0.7
+      status: "active"
+      network: "local"
+      description: "本地Ollama部署，无需联网，免费使用"
+    
+    # 选项2：通义千问API（公网，需要API Key）
+    tongyi:
+      name: "通义千问Turbo"
+      provider: "tongyi"
+      # api_key 从环境变量 TONGYI_API_KEY 读取
+      model: "qwen-turbo"
+      max_tokens: 2048
+      temperature: 0.3
+      status: "active"
+      network: "public"
+      description: "通义千问Turbo版本，公网可用"
+
+# ---- 向量模型 ----
+embedding:
+  default: "bge-local"
+  
+  models:
+    # 本地BGE模型（推荐）
+    bge-local:
+      name: "BGE-base-zh-v1.5"
+      provider: "local"
+      model_dir: "bge-base-zh-v1.5"
+      dimension: 768
+      status: "active"
+      network: "local"
+      description: "本地BGE中文嵌入模型，无需联网"
+
+# ---- 重排序模型 ----
+reranker:
+  default: "bge-reranker"
+  
+  models:
+    bge-reranker:
+      name: "BGE-Reranker"
+      provider: "local"
+      model_dir: "bge-reranker-base"
+      status: "active"
+      enabled: true
+      network: "local"
+      description: "本地BGE重排序模型"
+
+# ---- 任务映射 ----
+task_mapping:
+  query_rewrite:
+    model: "ollama"
+    max_tokens: 256
+    temperature: 0.3
+  
+  intent_classification:
+    model: "ollama"
+    max_tokens: 128
+    temperature: 0.1
+  
+  answer_generation:
+    model: "ollama"
+    max_tokens: 2048
+    temperature: 0.7
+  
+  reflection:
+    model: "ollama"
+    max_tokens: 512
+    temperature: 0.3

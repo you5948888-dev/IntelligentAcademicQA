@@ -1,52 +1,141 @@
 ﻿# ============================================================
-# AgentFlow 模型配置
+# AgentFlow 模型配置文件
 # ============================================================
-# API Key从环境变量读取，不要写在这里
+#
+# 【重要说明】
+# 1. 敏感信息（API Key）请放在 .env 文件中，不要写在这里
+# 2. 本文件可以提交到git，方便团队共享配置
+# 3. 通过修改 default 字段可以切换默认模型
+#
+# 【配置优先级】
+# 环境变量 > .env文件 > 本配置文件
+#
+# ============================================================
 
-# ---- 文本大模型 ----
+
+# ============================================================
+# 文本大模型配置
+# ============================================================
+# 用途：查询改写、意图识别、答案生成、Function Calling等
+# 选择建议：
+#   - 开发测试：使用本地模型或小模型（成本低、速度快）
+#   - 生产环境：使用高质量大模型（如Qwen3-32B、GPT-4）
+#
 llm:
+  # 默认使用的模型ID（对应下面models中的key）
   default: "qwen3-32b"
   
   models:
+    # ---- 选项1：公司内网模型（高性能） ----
     qwen3-32b:
-      name: "Qwen3-32B-FP8"
-      provider: "openai_compatible"
-      api_base: "http://1.194.201.134:50178"
-      # api_key 从环境变量 LLM_QWEN3_32B_API_KEY 读取
-      model: "Qwen3-32B-FP8"
-      max_tokens: 4096
-      temperature: 0.7
-      status: "active"
-      description: "通义千问3 32B FP8量化版本"
+      name: "Qwen3-32B-FP8"                    # 显示名称
+      provider: "openai_compatible"             # 提供商类型（openai_compatible/tongyi/local）
+      api_base: "http://1.194.201.134:50178"    # API地址（公司内网）
+      # api_key 从环境变量读取：LLM_QWEN3_32B_API_KEY
+      model: "Qwen3-32B-FP8"                    # 模型名称
+      max_tokens: 4096                          # 最大生成token数
+      temperature: 0.7                          # 温度（0-1，越高越随机）
+      status: "active"                          # 状态：active(可用) / inactive(不可用)
+      network: "internal"                       # 网络类型：internal(内网) / public(公网)
+      description: "通义千问3 32B FP8量化版本，公司内网部署，性能优秀"
+    
+    # ---- 选项2：通义千问API（公网可用） ----
+    # 取消注释即可使用
+    # tongyi:
+    #   name: "通义千问Turbo"
+    #   provider: "tongyi"
+    #   # api_key 从环境变量读取：TONGYI_API_KEY
+    #   model: "qwen-turbo"
+    #   max_tokens: 2048
+    #   temperature: 0.3
+    #   status: "active"
+    #   network: "public"
+    #   description: "通义千问Turbo版本，公网可用，速度快"
+    
+    # ---- 选项3：OpenAI API（公网可用） ----
+    # 取消注释即可使用
+    # openai:
+    #   name: "GPT-3.5-Turbo"
+    #   provider: "openai_compatible"
+    #   api_base: "https://api.openai.com/v1"
+    #   # api_key 从环境变量读取：OPENAI_API_KEY
+    #   model: "gpt-3.5-turbo"
+    #   max_tokens: 2048
+    #   temperature: 0.7
+    #   status: "active"
+    #   network: "public"
+    #   description: "OpenAI GPT-3.5，公网可用"
+    
+    # ---- 选项4：本地模型（Ollama） ----
+    # 取消注释即可使用
+    # ollama:
+    #   name: "Ollama本地模型"
+    #   provider: "openai_compatible"
+    #   api_base: "http://localhost:11434/v1"
+    #   model: "qwen2:7b"  # 或其他ollama模型
+    #   max_tokens: 2048
+    #   temperature: 0.7
+    #   status: "active"
+    #   network: "local"
+    #   description: "本地Ollama部署，无需联网"
 
-# ---- 向量模型 ----
+
+# ============================================================
+# 向量模型配置
+# ============================================================
+# 用途：文本向量化，用于语义检索
+# 选择建议：
+#   - 中文场景：BGE系列（如bge-base-zh-v1.5、BGE-M3）
+#   - 多语言场景：BGE-M3、text-embedding-3-small
+#
 embedding:
   default: "bgem3"
   
   models:
+    # ---- 选项1：公司内网BGE-M3 ----
     bgem3:
       name: "BGE-M3"
       provider: "openai_compatible"
-      api_base: "http://1.194.201.134:50180/v1"
+      api_base: "http://1.194.201.134:50180/v1"  # 公司内网
       model: "BAAI/bgem3"
-      dimension: 1024
+      dimension: 1024                             # 向量维度
       status: "active"
-      description: "BAAI BGE-M3 多语言嵌入模型"
+      network: "internal"
+      description: "BAAI BGE-M3 多语言嵌入模型，支持中英文"
+    
+    # ---- 选项2：本地BGE模型 ----
+    # 取消注释即可使用
+    # bge-local:
+    #   name: "BGE-base-zh-v1.5"
+    #   provider: "local"
+    #   model_dir: "bge-base-zh-v1.5"  # 本地模型目录
+    #   dimension: 768
+    #   status: "active"
+    #   network: "local"
+    #   description: "本地BGE中文嵌入模型，无需联网"
+    
+    # ---- 选项3：OpenAI Embedding ----
+    # 取消注释即可使用
+    # openai:
+    #   name: "OpenAI Embedding"
+    #   provider: "openai_compatible"
+    #   api_base: "https://api.openai.com/v1"
+    #   # api_key 从环境变量读取：OPENAI_API_KEY
+    #   model: "text-embedding-3-small"
+    #   dimension: 1536
+    #   status: "active"
+    #   network: "public"
+    #   description: "OpenAI嵌入模型，需要API Key"
 
-# ---- 多模态模型 ----
-multimodal:
-  default: "qwen2.5-vl"
-  
-  models:
-    qwen2.5-vl:
-      name: "Qwen2.5-VL-32B"
-      provider: "openai_compatible"
-      api_base: "http://1.194.201.134:50179"
-      model: "qwen2.5-vl-32b-Instruct"
-      status: "inactive"  # 暂时不可用
-      description: "通义千问2.5视觉语言模型"
 
-# ---- 重排序模型 ----
+# ============================================================
+# 重排序模型配置
+# ============================================================
+# 用途：对检索结果进行精排，提升相关性
+# 选择建议：
+#   - 中文场景：BGE-Reranker
+#   - 也可以不使用重排序（设置 enabled: false）
+#
 reranker:
   default: "bge-reranker"
   
@@ -54,43 +143,80 @@ reranker:
     bge-reranker:
       name: "BGE-Reranker"
       provider: "local"
-      model_dir: "bge-reranker-base"
+      model_dir: "bge-reranker-base"  # 本地模型目录
       status: "active"
-      description: "BGE交叉编码重排模型"
+      enabled: true                    # 是否启用重排序
+      network: "local"
+      description: "BGE交叉编码重排模型，本地运行"
 
-# ---- 任务-模型映射 ----
-task_mapping:
-  query_rewrite:
-    model: "qwen3-32b"
-    max_tokens: 256
-    temperature: 0.3
+
+# ============================================================
+# 多模态模型配置（可选）
+# ============================================================
+# 用途：处理图片、表格等多模态内容
+# 状态：暂时不可用，待服务部署完成后启用
+#
+multimodal:
+  default: "qwen2.5-vl"
   
+  models:
+    qwen2.5-vl:
+      name: "Qwen2.5-VL-32B"
+      provider: "openai_compatible"
+      api_base: "http://1.194.201.134:50179"  # 公司内网
+      model: "qwen2.5-vl-32b-Instruct"
+      status: "inactive"  # 暂时不可用
+      network: "internal"
+      description: "通义千问2.5视觉语言模型，待部署"
+
+
+# ============================================================
+# 任务-模型映射配置
+# ============================================================
+# 说明：不同的任务可以使用不同的模型和参数
+# 这样可以针对任务特点进行优化：
+#   - 简单任务（查询改写）：用小模型，速度快、成本低
+#   - 复杂任务（答案生成）：用大模型，质量高
+#
+task_mapping:
+  # 查询改写：简单任务，要求速度快
+  query_rewrite:
+    model: "qwen3-32b"      # 可改为小模型（如tongyi）
+    max_tokens: 256          # 短文本，不需要太长
+    temperature: 0.3         # 低温度，结果更确定
+  
+  # 意图识别：分类任务，要求准确
   intent_classification:
     model: "qwen3-32b"
-    max_tokens: 128
-    temperature: 0.1
+    max_tokens: 128          # 分类结果很短
+    temperature: 0.1         # 低温度，分类更准确
   
+  # 多查询生成：需要多样性
   multi_query:
     model: "qwen3-32b"
     max_tokens: 512
-    temperature: 0.7
+    temperature: 0.7         # 高温度，生成多样查询
   
+  # HyDE生成：需要质量
   hyde:
     model: "qwen3-32b"
     max_tokens: 512
     temperature: 0.7
   
+  # 答案生成：核心任务，质量第一
   answer_generation:
-    model: "qwen3-32b"
-    max_tokens: 2048
+    model: "qwen3-32b"      # 必须用大模型
+    max_tokens: 2048         # 答案可能较长
     temperature: 0.7
   
+  # 反思评估：需要判断力
   reflection:
     model: "qwen3-32b"
     max_tokens: 512
-    temperature: 0.3
+    temperature: 0.3         # 低温度，评估更客观
   
+  # Function Calling：需要准确性
   function_calling:
     model: "qwen3-32b"
     max_tokens: 1024
-    temperature: 0.3
+    temperature: 0.3         # 低温度，选择更准确

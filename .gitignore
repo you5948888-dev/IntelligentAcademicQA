@@ -16,9 +16,10 @@ build/
 *.swp
 *.swo
 
-# Environment
+# Environment（重要：不要提交敏感信息）
 .env
 .env.local
+.env.production
 
 # Data
 data/
@@ -30,10 +31,16 @@ logs/
 .cache/
 *.cache
 
-# Models (large files)
+# Models（大文件，不要提交）
 bge-base-zh-v1.5/
 bge-reranker-base/
+
+# Vector store
+vectorstore/
 
 # OS
 .DS_Store
 Thumbs.db
+
+# Docker
+docker-compose.override.yml
