@@ -1,10 +1,17 @@
 ﻿"""模型模块。
 
-提供模型配置和管理功能：
-- 模型配置管理
+提供数据模型和配置管理：
+- 用户模型
+- 对话模型
+- 文档模型
+- 模型配置
 - 网络检测
-- 任务路由
 """
+
+from .user import User
+from .conversation import Conversation, Message
+from .document import Document, Feedback
+from .user_profile import UserProfile
 
 from .config_manager import (
     ModelConfigManager,
@@ -25,6 +32,13 @@ from .network_detector import (
 )
 
 __all__ = [
+    # 数据模型
+    "User",
+    "Conversation",
+    "Message",
+    "Document",
+    "Feedback",
+    "UserProfile",
     # 配置管理
     "ModelConfigManager",
     "ModelConfig",

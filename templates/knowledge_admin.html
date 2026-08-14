@@ -78,7 +78,7 @@
                                 <span class="text-xs text-gray-400">(自动识别)</span>
                             </label>
                             <select id="docType" name="doc_type" class="w-full border rounded-lg px-3 py-2">
-                                <!-- 动态加载 -->
+                                <option value="">自动识别</option>
                             </select>
                         </div>
 
@@ -89,16 +89,7 @@
                                 <span class="text-xs text-gray-400">(自动识别)</span>
                             </label>
                             <select id="studentLevel" name="student_level" class="w-full border rounded-lg px-3 py-2">
-                                <!-- 动态加载 -->
-                            </select>
-                        </div>
-
-                        <!-- 学院 -->
-                        <div class="mb-4">
-                            <label class="block text-sm font-medium text-gray-700 mb-2">学院</label>
-                            <select id="college" name="college" class="w-full border rounded-lg px-3 py-2">
-                                <option value="">不指定</option>
-                                <!-- 动态加载 -->
+                                <option value="">自动识别</option>
                             </select>
                         </div>
 
@@ -117,6 +108,22 @@
                             <i class="fas fa-upload mr-2"></i>上传
                         </button>
                     </form>
+
+                    <!-- 批量导入 -->
+                    <div class="mt-6 pt-6 border-t">
+                        <h3 class="text-sm font-medium text-gray-700 mb-3">
+                            <i class="fas fa-bolt mr-1 text-yellow-500"></i>批量导入
+                        </h3>
+                        <p class="text-xs text-gray-500 mb-3">
+                            一键导入 knowledge_base 目录下的所有文档
+                        </p>
+                        <button onclick="batchImport()" 
+                                id="batchImportBtn"
+                                class="w-full bg-yellow-500 text-white py-2 rounded-lg hover:bg-yellow-600 transition">
+                            <i class="fas fa-magic mr-2"></i>一键批量导入
+                        </button>
+                        <div id="batchImportStatus" class="mt-2 text-sm text-gray-600 hidden"></div>
+                    </div>
                 </div>
             </div>
 
@@ -132,20 +139,19 @@
                                 <select id="filterType" class="border rounded px-2 py-1 text-sm" onchange="loadDocuments()">
                                     <option value="">全部类型</option>
                                 </select>
-                                <select id="filterLevel" class="border rounded px-2 py-1 text-sm" onchange="loadDocuments()">
-                                    <option value="">全部层次</option>
-                                </select>
                                 <select id="filterStatus" class="border rounded px-2 py-1 text-sm" onchange="loadDocuments()">
                                     <option value="">全部状态</option>
                                     <option value="completed">已完成</option>
                                     <option value="pending">待处理</option>
-                                    <option value="failed">失败</option>
                                 </select>
+                                <button onclick="loadDocuments()" class="border rounded px-2 py-1 text-sm hover:bg-gray-50">
+                                    <i class="fas fa-refresh"></i>
+                                </button>
                             </div>
                         </div>
                     </div>
                     
-                    <div id="documentList" class="divide-y">
+                    <div id="documentList" class="divide-y max-h-[600px] overflow-y-auto">
                         <div class="p-6 text-center text-gray-500">加载中...</div>
                     </div>
                 </div>
@@ -158,7 +164,6 @@
         document.addEventListener('DOMContentLoaded', function() {
             loadDocTypes();
             loadStudentLevels();
-            loadColleges();
             loadStatistics();
             loadDocuments();
         });
@@ -191,32 +196,12 @@
                 
                 if (data.status === 'success') {
                     const select = document.getElementById('studentLevel');
-                    const filter = document.getElementById('filterLevel');
-                    
                     data.data.forEach(item => {
                         select.innerHTML += `<option value="${item.value}">${item.icon} ${item.label}</option>`;
-                        filter.innerHTML += `<option value="${item.value}">${item.icon} ${item.label}</option>`;
                     });
                 }
             } catch (error) {
                 console.error('加载学生层次失败:', error);
-            }
-        }
-
-        // 加载学院列表
-        async function loadColleges() {
-            try {
-                const response = await fetch('/api/knowledge-base/colleges');
-                const data = await response.json();
-                
-                if (data.status === 'success') {
-                    const select = document.getElementById('college');
-                    data.data.forEach(college => {
-                        select.innerHTML += `<option value="${college}">${college}</option>`;
-                    });
-                }
-            } catch (error) {
-                console.error('加载学院列表失败:', error);
             }
         }
 
@@ -231,7 +216,7 @@
                     document.getElementById('totalDocs').textContent = stats.total_documents || 0;
                     document.getElementById('completedDocs').textContent = stats.status_counts?.completed || 0;
                     document.getElementById('totalChunks').textContent = stats.total_chunks || 0;
-                    document.getElementById('totalSize').textContent = formatSize(stats.total_size_mb * 1024 * 1024 || 0);
+                    document.getElementById('totalSize').textContent = formatSize((stats.total_size_mb || 0) * 1024 * 1024);
                 }
             } catch (error) {
                 console.error('加载统计失败:', error);
@@ -242,19 +227,17 @@
         async function loadDocuments() {
             try {
                 const filterType = document.getElementById('filterType').value;
-                const filterLevel = document.getElementById('filterLevel').value;
                 const filterStatus = document.getElementById('filterStatus').value;
                 
-                let url = '/api/knowledge-base/documents?limit=50';
+                let url = '/api/knowledge-base/documents?limit=100';
                 if (filterType) url += `&doc_type=${filterType}`;
-                if (filterLevel) url += `&student_level=${filterLevel}`;
                 if (filterStatus) url += `&status=${filterStatus}`;
                 
                 const response = await fetch(url);
                 const data = await response.json();
                 
                 if (data.status === 'success') {
-                    renderDocumentList(data.data);
+                    renderDocumentList(data.data.documents || data.data);
                 }
             } catch (error) {
                 console.error('加载文档列表失败:', error);
@@ -266,27 +249,33 @@
             const container = document.getElementById('documentList');
             
             if (!documents || documents.length === 0) {
-                container.innerHTML = '<div class="p-6 text-center text-gray-500">暂无文档</div>';
+                container.innerHTML = `
+                    <div class="p-12 text-center text-gray-400">
+                        <i class="fas fa-folder-open text-4xl mb-3"></i>
+                        <div>暂无文档</div>
+                        <div class="text-sm mt-1">上传文档或使用批量导入</div>
+                    </div>
+                `;
                 return;
             }
             
             container.innerHTML = documents.map(doc => `
                 <div class="p-4 hover:bg-gray-50 flex items-center justify-between">
-                    <div class="flex items-center space-x-3">
-                        <div class="text-2xl">${getFileIcon(doc.file_type)}</div>
-                        <div>
-                            <div class="font-medium">${doc.filename}</div>
+                    <div class="flex items-center space-x-3 flex-1 min-w-0">
+                        <div class="text-2xl flex-shrink-0">${getFileIcon(doc.file_type)}</div>
+                        <div class="min-w-0">
+                            <div class="font-medium truncate">${doc.filename || doc.original_filename}</div>
                             <div class="text-sm text-gray-500">
-                                ${formatSize(doc.file_size)} · ${doc.chunk_count} 个切块 · ${formatDate(doc.created_at)}
+                                ${formatSize(doc.file_size)} · ${doc.chunk_count || 0} 个切块 · ${formatDate(doc.created_at)}
                             </div>
                         </div>
                     </div>
-                    <div class="flex items-center space-x-2">
+                    <div class="flex items-center space-x-2 flex-shrink-0 ml-4">
                         <span class="px-2 py-1 text-xs rounded ${getStatusClass(doc.status)}">
                             ${getStatusLabel(doc.status)}
                         </span>
                         <button onclick="deleteDocument(${doc.id})" 
-                                class="text-red-500 hover:text-red-700 px-2 py-1">
+                                class="text-red-500 hover:text-red-700 px-2 py-1 hover:bg-red-50 rounded">
                             <i class="fas fa-trash"></i>
                         </button>
                     </div>
@@ -301,12 +290,13 @@
             const uploadBtn = document.getElementById('uploadBtn');
             
             if (files.length > 0) {
-                container.innerHTML = Array.from(files).map(f => 
-                    `<div class="flex items-center space-x-2">
-                        <i class="fas fa-file text-gray-400"></i>
-                        <span>${f.name}</span>
-                    </div>`
-                ).join('');
+                const fileNames = Array.from(files).map(f => f.name);
+                container.innerHTML = `
+                    <div class="bg-gray-50 rounded p-2">
+                        <div class="text-xs text-gray-500 mb-1">已选择 ${files.length} 个文件:</div>
+                        ${fileNames.map(name => `<div class="text-xs truncate">• ${name}</div>`).join('')}
+                    </div>
+                `;
                 uploadBtn.disabled = false;
             } else {
                 container.innerHTML = '';
@@ -330,13 +320,15 @@
             uploadBtn.disabled = true;
             uploadBtn.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i>上传中...';
             
+            let successCount = 0;
+            let failCount = 0;
+            
             try {
                 for (const file of files) {
                     const formData = new FormData();
                     formData.append('file', file);
                     formData.append('doc_type', document.getElementById('docType').value);
                     formData.append('student_level', document.getElementById('studentLevel').value);
-                    formData.append('college', document.getElementById('college').value);
                     formData.append('auto_detect', document.getElementById('autoDetect').checked);
                     
                     const response = await fetch('/api/knowledge-base/upload', {
@@ -347,10 +339,17 @@
                     const data = await response.json();
                     
                     if (data.status === 'success') {
-                        alert(`上传成功: ${file.name}`);
+                        successCount++;
                     } else {
-                        alert(`上传失败: ${data.detail || '未知错误'}`);
+                        failCount++;
+                        console.error(`上传失败: ${file.name}`, data);
                     }
+                }
+                
+                if (failCount === 0) {
+                    alert(`成功上传 ${successCount} 个文件`);
+                } else {
+                    alert(`上传完成: ${successCount} 成功, ${failCount} 失败`);
                 }
                 
                 loadStatistics();
@@ -368,6 +367,58 @@
             }
         });
 
+        // 批量导入
+        async function batchImport() {
+            const btn = document.getElementById('batchImportBtn');
+            const status = document.getElementById('batchImportStatus');
+            
+            if (!confirm('确定要批量导入 knowledge_base 目录下的所有文档吗？')) {
+                return;
+            }
+            
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i>导入中...';
+            status.classList.remove('hidden');
+            status.innerHTML = '<div class="text-blue-500"><i class="fas fa-info-circle mr-1"></i>正在扫描和导入文档...</div>';
+            
+            try {
+                const response = await fetch('/api/knowledge-base/batch-import', {
+                    method: 'POST',
+                });
+                
+                const data = await response.json();
+                
+                if (data.status === 'success') {
+                    const result = data.data;
+                    status.innerHTML = `
+                        <div class="text-green-600">
+                            <i class="fas fa-check-circle mr-1"></i>
+                            导入完成: ${result.success} 成功, ${result.failed} 失败
+                        </div>
+                    `;
+                    loadStatistics();
+                    loadDocuments();
+                } else {
+                    status.innerHTML = `
+                        <div class="text-red-500">
+                            <i class="fas fa-exclamation-circle mr-1"></i>
+                            ${data.detail || '导入失败'}
+                        </div>
+                    `;
+                }
+            } catch (error) {
+                status.innerHTML = `
+                    <div class="text-red-500">
+                        <i class="fas fa-exclamation-circle mr-1"></i>
+                        ${error.message}
+                    </div>
+                `;
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = '<i class="fas fa-magic mr-2"></i>一键批量导入';
+            }
+        }
+
         // 删除文档
         async function deleteDocument(docId) {
             if (!confirm('确定要删除这个文档吗？')) {
@@ -382,7 +433,6 @@
                 const data = await response.json();
                 
                 if (data.status === 'success') {
-                    alert('删除成功');
                     loadStatistics();
                     loadDocuments();
                 } else {
@@ -395,7 +445,7 @@
 
         // 工具函数
         function formatSize(bytes) {
-            if (bytes === 0) return '0 B';
+            if (!bytes || bytes === 0) return '0 B';
             const k = 1024;
             const sizes = ['B', 'KB', 'MB', 'GB'];
             const i = Math.floor(Math.log(bytes) / Math.log(k));

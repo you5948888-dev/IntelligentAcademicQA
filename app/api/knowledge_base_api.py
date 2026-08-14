@@ -1,4 +1,4 @@
-﻿"""知识库管理API（重构版）。"""
+﻿"""知识库管理API。"""
 
 from typing import Optional, List
 from fastapi import APIRouter, HTTPException, UploadFile, File, Form
@@ -18,13 +18,9 @@ async def upload_document(
     student_level: str = Form("all", description="学生层次"),
     college: Optional[str] = Form(None, description="学院"),
     major: Optional[str] = Form(None, description="专业"),
-    year: Optional[str] = Form(None, description="年份"),
     auto_detect: bool = Form(True, description="自动识别元数据"),
 ):
-    """上传文档到知识库
-    
-    支持格式：PDF、Word、TXT、Markdown
-    """
+    """上传文档到知识库"""
     try:
         # 检查文件类型
         allowed = [".pdf", ".doc", ".docx", ".txt", ".md"]
@@ -36,10 +32,8 @@ async def upload_document(
                 detail=f"不支持的文件类型: {file_ext}"
             )
         
-        # 读取文件
         content = await file.read()
         
-        # 上传
         result = KnowledgeBaseService.upload_document(
             file_content=content,
             filename=file.filename,
@@ -47,7 +41,6 @@ async def upload_document(
             student_level=student_level,
             college=college,
             major=major,
-            year=year,
             auto_detect=auto_detect,
         )
         
@@ -60,6 +53,77 @@ async def upload_document(
         raise HTTPException(status_code=500, detail=str(e))
 
 
+@router.post("/batch-import", summary="批量导入")
+async def batch_import():
+    """批量导入knowledge_base目录下的文档"""
+    try:
+        from pathlib import Path
+        import shutil
+        import uuid
+        from datetime import datetime
+        
+        source_dir = Path("knowledge_base")
+        target_dir = Path("knowledge_base/files")
+        target_dir.mkdir(parents=True, exist_ok=True)
+        
+        supported = [".pdf", ".doc", ".docx", ".txt", ".md"]
+        
+        success = 0
+        failed = 0
+        skipped = 0
+        
+        for file_path in source_dir.rglob("*"):
+            if not file_path.is_file():
+                continue
+            
+            if "files" in file_path.parts:
+                continue
+            
+            if file_path.suffix.lower() not in supported:
+                skipped += 1
+                continue
+            
+            try:
+                # 读取文件
+                with open(file_path, "rb") as f:
+                    content = f.read()
+                
+                # 生成新文件名
+                timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+                random_id = uuid.uuid4().hex[:8]
+                new_name = f"{timestamp}_{random_id}{file_path.suffix}"
+                new_path = target_dir / new_name
+                
+                # 复制文件
+                shutil.copy2(file_path, new_path)
+                
+                # 上传到知识库
+                KnowledgeBaseService.upload_document(
+                    file_content=content,
+                    filename=file_path.name,
+                    auto_detect=True,
+                )
+                
+                success += 1
+                
+            except Exception as e:
+                logger.error(f"导入失败 {file_path.name}: {e}")
+                failed += 1
+        
+        return {
+            "status": "success",
+            "data": {
+                "success": success,
+                "failed": failed,
+                "skipped": skipped,
+            }
+        }
+        
+    except Exception as e:
+        logger.error(f"批量导入失败: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 @router.get("/documents", summary="获取文档列表")
 async def get_documents(
     doc_type: Optional[str] = None,
@@ -69,9 +133,9 @@ async def get_documents(
     limit: int = 50,
     offset: int = 0,
 ):
-    """获取文档列表（支持过滤）"""
+    """获取文档列表"""
     try:
-        documents = KnowledgeBaseService.get_documents(
+        result = KnowledgeBaseService.get_documents(
             doc_type=doc_type,
             student_level=student_level,
             college=college,
@@ -79,7 +143,7 @@ async def get_documents(
             limit=limit,
             offset=offset,
         )
-        return {"status": "success", "data": documents}
+        return {"status": "success", "data": result}
     except Exception as e:
         logger.error(f"获取文档列表失败: {e}")
         raise HTTPException(status_code=500, detail=str(e))
