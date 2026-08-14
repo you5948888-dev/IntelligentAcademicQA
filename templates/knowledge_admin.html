@@ -73,27 +73,23 @@
 
                         <!-- 文档类型 -->
                         <div class="mb-4">
-                            <label class="block text-sm font-medium text-gray-700 mb-2">文档类型</label>
+                            <label class="block text-sm font-medium text-gray-700 mb-2">
+                                文档类型
+                                <span class="text-xs text-gray-400">(自动识别)</span>
+                            </label>
                             <select id="docType" name="doc_type" class="w-full border rounded-lg px-3 py-2">
-                                <option value="">自动识别</option>
-                                <option value="training_plan">培养方案</option>
-                                <option value="student_handbook">学生手册</option>
-                                <option value="course_outline">课程大纲</option>
-                                <option value="notice">通知公告</option>
-                                <option value="policy">政策文件</option>
-                                <option value="faq">常见问题</option>
+                                <!-- 动态加载 -->
                             </select>
                         </div>
 
                         <!-- 学生层次 -->
                         <div class="mb-4">
-                            <label class="block text-sm font-medium text-gray-700 mb-2">学生层次</label>
+                            <label class="block text-sm font-medium text-gray-700 mb-2">
+                                学生层次
+                                <span class="text-xs text-gray-400">(自动识别)</span>
+                            </label>
                             <select id="studentLevel" name="student_level" class="w-full border rounded-lg px-3 py-2">
-                                <option value="">自动识别</option>
-                                <option value="undergraduate">本科生</option>
-                                <option value="graduate">研究生</option>
-                                <option value="doctoral">博士生</option>
-                                <option value="all">通用</option>
+                                <!-- 动态加载 -->
                             </select>
                         </div>
 
@@ -101,8 +97,17 @@
                         <div class="mb-4">
                             <label class="block text-sm font-medium text-gray-700 mb-2">学院</label>
                             <select id="college" name="college" class="w-full border rounded-lg px-3 py-2">
-                                <option value="">自动识别</option>
+                                <option value="">不指定</option>
+                                <!-- 动态加载 -->
                             </select>
+                        </div>
+
+                        <!-- 自动识别选项 -->
+                        <div class="mb-4">
+                            <label class="flex items-center">
+                                <input type="checkbox" id="autoDetect" name="auto_detect" checked class="mr-2">
+                                <span class="text-sm text-gray-700">自动识别元数据</span>
+                            </label>
                         </div>
 
                         <!-- 上传按钮 -->
@@ -126,9 +131,9 @@
                             <div class="flex space-x-2">
                                 <select id="filterType" class="border rounded px-2 py-1 text-sm" onchange="loadDocuments()">
                                     <option value="">全部类型</option>
-                                    <option value="training_plan">培养方案</option>
-                                    <option value="student_handbook">学生手册</option>
-                                    <option value="course_outline">课程大纲</option>
+                                </select>
+                                <select id="filterLevel" class="border rounded px-2 py-1 text-sm" onchange="loadDocuments()">
+                                    <option value="">全部层次</option>
                                 </select>
                                 <select id="filterStatus" class="border rounded px-2 py-1 text-sm" onchange="loadDocuments()">
                                     <option value="">全部状态</option>
@@ -141,7 +146,6 @@
                     </div>
                     
                     <div id="documentList" class="divide-y">
-                        <!-- 动态加载 -->
                         <div class="p-6 text-center text-gray-500">加载中...</div>
                     </div>
                 </div>
@@ -152,10 +156,52 @@
     <script>
         // 初始化
         document.addEventListener('DOMContentLoaded', function() {
+            loadDocTypes();
+            loadStudentLevels();
             loadColleges();
             loadStatistics();
             loadDocuments();
         });
+
+        // 加载文档类型
+        async function loadDocTypes() {
+            try {
+                const response = await fetch('/api/knowledge-base/doc-types');
+                const data = await response.json();
+                
+                if (data.status === 'success') {
+                    const select = document.getElementById('docType');
+                    const filter = document.getElementById('filterType');
+                    
+                    data.data.forEach(item => {
+                        select.innerHTML += `<option value="${item.value}">${item.icon} ${item.label}</option>`;
+                        filter.innerHTML += `<option value="${item.value}">${item.icon} ${item.label}</option>`;
+                    });
+                }
+            } catch (error) {
+                console.error('加载文档类型失败:', error);
+            }
+        }
+
+        // 加载学生层次
+        async function loadStudentLevels() {
+            try {
+                const response = await fetch('/api/knowledge-base/student-levels');
+                const data = await response.json();
+                
+                if (data.status === 'success') {
+                    const select = document.getElementById('studentLevel');
+                    const filter = document.getElementById('filterLevel');
+                    
+                    data.data.forEach(item => {
+                        select.innerHTML += `<option value="${item.value}">${item.icon} ${item.label}</option>`;
+                        filter.innerHTML += `<option value="${item.value}">${item.icon} ${item.label}</option>`;
+                    });
+                }
+            } catch (error) {
+                console.error('加载学生层次失败:', error);
+            }
+        }
 
         // 加载学院列表
         async function loadColleges() {
@@ -166,10 +212,7 @@
                 if (data.status === 'success') {
                     const select = document.getElementById('college');
                     data.data.forEach(college => {
-                        const option = document.createElement('option');
-                        option.value = college;
-                        option.textContent = college;
-                        select.appendChild(option);
+                        select.innerHTML += `<option value="${college}">${college}</option>`;
                     });
                 }
             } catch (error) {
@@ -188,7 +231,7 @@
                     document.getElementById('totalDocs').textContent = stats.total_documents || 0;
                     document.getElementById('completedDocs').textContent = stats.status_counts?.completed || 0;
                     document.getElementById('totalChunks').textContent = stats.total_chunks || 0;
-                    document.getElementById('totalSize').textContent = formatSize(stats.total_size_bytes || 0);
+                    document.getElementById('totalSize').textContent = formatSize(stats.total_size_mb * 1024 * 1024 || 0);
                 }
             } catch (error) {
                 console.error('加载统计失败:', error);
@@ -199,10 +242,12 @@
         async function loadDocuments() {
             try {
                 const filterType = document.getElementById('filterType').value;
+                const filterLevel = document.getElementById('filterLevel').value;
                 const filterStatus = document.getElementById('filterStatus').value;
                 
                 let url = '/api/knowledge-base/documents?limit=50';
                 if (filterType) url += `&doc_type=${filterType}`;
+                if (filterLevel) url += `&student_level=${filterLevel}`;
                 if (filterStatus) url += `&status=${filterStatus}`;
                 
                 const response = await fetch(url);
@@ -292,6 +337,7 @@
                     formData.append('doc_type', document.getElementById('docType').value);
                     formData.append('student_level', document.getElementById('studentLevel').value);
                     formData.append('college', document.getElementById('college').value);
+                    formData.append('auto_detect', document.getElementById('autoDetect').checked);
                     
                     const response = await fetch('/api/knowledge-base/upload', {
                         method: 'POST',
@@ -307,11 +353,9 @@
                     }
                 }
                 
-                // 刷新列表
                 loadStatistics();
                 loadDocuments();
                 
-                // 清空表单
                 fileInput.value = '';
                 document.getElementById('selectedFiles').innerHTML = '';
                 uploadBtn.disabled = true;
