@@ -20,7 +20,8 @@ build/
 .env
 .env.local
 .env.production
-.env.*.local
+.env.public
+.env.internal
 
 # Data
 data/
