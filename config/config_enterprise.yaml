@@ -1,0 +1,156 @@
+﻿# ============================================================
+# 企业级配置文件
+# ============================================================
+
+# ---- 服务器配置 ----
+server:
+  host: "0.0.0.0"
+  port: 8089
+  workers: 4
+  reload: false
+  timeout: 120
+  keep_alive: 75
+
+# ---- 数据库配置 ----
+database:
+  # 写库（主库）
+  write:
+    url: "postgresql://user:password@localhost:5432/academic_qa"
+    pool_size: 20
+    max_overflow: 30
+    pool_timeout: 30
+    pool_recycle: 1800
+  
+  # 读库（从库，可选）
+  read:
+    url: "postgresql://user:password@localhost:5433/academic_qa"
+    pool_size: 30
+    max_overflow: 50
+
+# ---- Redis配置 ----
+redis:
+  url: "redis://localhost:6379/0"
+  max_connections: 50
+  socket_timeout: 5
+  socket_connect_timeout: 5
+  retry_on_timeout: true
+
+# ---- LLM配置 ----
+llm:
+  provider: "tongyi"
+  model: "qwen-turbo"
+  api_key: ""
+  temperature: 0.3
+  max_tokens: 2048
+  streaming: true
+  timeout: 30
+  max_retries: 3
+
+# ---- 多智能体配置 ----
+multi_agent:
+  enabled: true
+  mode: "auto"
+  complexity_threshold: 0.6
+  enabled_agents:
+    - qa
+    - reviewer
+    - recommender
+
+# ---- 限流配置 ----
+rate_limit:
+  enabled: true
+  global:
+    max_requests: 1000
+    window_seconds: 60
+  api:
+    max_requests: 100
+    window_seconds: 60
+  auth:
+    max_requests: 5
+    window_seconds: 60
+
+# ---- 熔断器配置 ----
+circuit_breaker:
+  enabled: true
+  llm:
+    failure_threshold: 5
+    timeout: 60
+  database:
+    failure_threshold: 3
+    timeout: 30
+  redis:
+    failure_threshold: 3
+    timeout: 30
+
+# ---- RBAC配置 ----
+rbac:
+  enabled: true
+  default_role: "user"
+  admin_roles:
+    - "admin"
+    - "super_admin"
+
+# ---- 审计配置 ----
+audit:
+  enabled: true
+  log_level: "info"
+  max_logs: 100000
+  actions:
+    - "user.login"
+    - "user.logout"
+    - "conversation.create"
+    - "knowledge.upload"
+    - "query.submit"
+
+# ---- 监控配置 ----
+monitoring:
+  prometheus:
+    enabled: true
+    path: "/metrics"
+  tracing:
+    enabled: true
+    sample_rate: 0.1
+  logging:
+    level: "INFO"
+    format: "json"
+
+# ---- 消息队列配置 ----
+message_queue:
+  enabled: true
+  num_workers: 4
+  max_queue_size: 10000
+
+# ---- 缓存配置 ----
+cache:
+  enabled: true
+  default_ttl: 300
+  max_size: 10000
+  strategies:
+    query_rewrite:
+      ttl: 3600
+    intent_classification:
+      ttl: 1800
+    retrieval_results:
+      ttl: 300
+
+# ---- 安全配置 ----
+security:
+  jwt:
+    secret_key: ""
+    algorithm: "HS256"
+    expire_minutes: 60
+  cors:
+    origins: ["*"]
+    methods: ["*"]
+    headers: ["*"]
+  encryption:
+    enabled: false
+    algorithm: "AES-256-GCM"
+
+# ---- 部署配置 ----
+deployment:
+  environment: "production"
+  region: "cn-east-1"
+  instance_id: ""
+  log_to_file: true
+  log_dir: "logs"
