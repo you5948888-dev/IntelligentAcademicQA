@@ -3,17 +3,13 @@
 # ============================================================
 #
 # 【重要说明】
-# 1. 敏感信息（API Key）请放在 .env 文件中，不要写在这里
-# 2. 本文件可以提交到git，方便团队共享配置
-#
-# 【模型选择策略】
-# - "auto": 自动检测内网/公网，选择合适的模型
-# - 具体模型ID: 强制使用指定模型
+# 1. 敏感信息（API Key、内网地址）请放在 .env 文件中
+# 2. 本文件可以提交到git
 #
 # 【网络类型】
-# - internal: 公司内网（1.194.201.134）
-# - public: 公网（DeepSeek、通义千问等）
-# - local: 本地（Ollama）
+# - internal: 公司内网（地址在.env中配置）
+# - public: 公网
+# - local: 本地
 #
 # ============================================================
 
@@ -22,22 +18,18 @@
 # 文本大模型配置
 # ============================================================
 llm:
-  # 默认模型选择策略
-  # "auto" = 自动检测内网/公网
-  # 具体ID = 强制使用指定模型
   default: "auto"
   
-  # 自动选择时的优先级
   auto_priority:
-    internal: "qwen3-32b"      # 内网优先
-    public: "deepseek-chat"    # 公网备选
+    internal: "qwen3-32b"
+    public: "deepseek-chat"
   
   models:
-    # ---- 内网模型 ----
+    # ---- 内网模型（地址从.env读取）----
     qwen3-32b:
       name: "Qwen3-32B-FP8"
       provider: "openai_compatible"
-      api_base: "http://1.194.201.134:50178"
+      api_base_env: "INTERNAL_API_BASE"  # 从环境变量读取
       model: "Qwen3-32B-FP8"
       max_tokens: 4096
       temperature: 0.7
@@ -150,7 +142,7 @@ embedding:
     bgem3:
       name: "BGE-M3"
       provider: "openai_compatible"
-      api_base: "http://1.194.201.134:50180/v1"
+      api_base_env: "INTERNAL_EMBEDDING_API_BASE"  # 从环境变量读取
       model: "BAAI/bgem3"
       dimension: 1024
       status: "active"
@@ -188,7 +180,7 @@ reranker:
 # ============================================================
 task_mapping:
   query_rewrite:
-    model: null  # 使用默认模型
+    model: null
     max_tokens: 256
     temperature: 0.3
   

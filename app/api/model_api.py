@@ -22,7 +22,6 @@ async def get_model_status():
     network_type = get_network_type()
     internal_available = is_internal_available()
     
-    # 获取各类型默认模型
     llm_config = model_config_manager.get_default("llm")
     embedding_config = model_config_manager.get_default("embedding")
     
@@ -84,6 +83,5 @@ async def detect_network():
         "data": {
             "network_type": network_type,
             "internal_available": internal_available,
-            "internal_api": "http://1.194.201.134:50178",
         },
     }

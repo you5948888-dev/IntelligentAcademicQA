@@ -20,6 +20,7 @@ build/
 .env
 .env.local
 .env.production
+.env.*.local
 
 # Data
 data/
@@ -44,3 +45,7 @@ Thumbs.db
 
 # Docker
 docker-compose.override.yml
+
+# Neo4j
+neo4j_data/
+neo4j_logs/
