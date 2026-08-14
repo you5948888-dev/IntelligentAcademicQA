@@ -17,6 +17,7 @@ from .tools import register_builtin_tools
 from .api.conversation_api import router as conversation_router
 from .api.feedback_api import router as feedback_router
 from .api.knowledge_base_api import router as knowledge_base_router
+from .api.scanner_api import router as scanner_router
 from .api.agent_api import router as agent_router
 from .api.auth_api import router as auth_router
 from .api.monitor_api import router as monitor_router
@@ -49,6 +50,9 @@ async def lifespan(app: FastAPI):
     logs_dir = Path(config.get("logging.dir", "logs"))
     logs_dir.mkdir(parents=True, exist_ok=True)
     
+    knowledge_base_dir = Path("knowledge_base")
+    knowledge_base_dir.mkdir(parents=True, exist_ok=True)
+    
     # 初始化数据库
     database_url = config.get("database.url", "sqlite:///data/app.db")
     DatabaseFactory.initialize(database_url)
@@ -59,6 +63,14 @@ async def lifespan(app: FastAPI):
     
     # 注册内置工具
     register_builtin_tools()
+    
+    # 自动扫描知识库（启动时）
+    try:
+        from .services.scanner_service import scan_knowledge_base
+        result = scan_knowledge_base()
+        logger.info(f"知识库扫描完成: {result}")
+    except Exception as e:
+        logger.warning(f"知识库扫描跳过: {e}")
     
     logger.info("应用启动完成")
     
@@ -102,6 +114,7 @@ def create_app() -> FastAPI:
     app.include_router(conversation_router)
     app.include_router(feedback_router)
     app.include_router(knowledge_base_router)
+    app.include_router(scanner_router)
     app.include_router(agent_router)
     app.include_router(advanced_router)
     app.include_router(evaluation_router)
