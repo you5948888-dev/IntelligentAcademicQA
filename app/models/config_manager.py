@@ -3,13 +3,13 @@
 支持：
 - YAML配置文件
 - 环境变量覆盖
-- 敏感信息分离
+- 自动检测内网/公网
 - 动态模型切换
 """
 
 import os
 import yaml
-from typing import Dict, Any, Optional, List
+from typing import Dict, Any, Optional, List, Tuple
 from pathlib import Path
 from enum import Enum
 from dataclasses import dataclass
@@ -38,6 +38,7 @@ class ModelConfig:
     temperature: float = 0.7
     dimension: Optional[int] = None
     status: ModelStatus = ModelStatus.ACTIVE
+    network: str = "public"
     description: str = ""
 
 
@@ -72,6 +73,9 @@ class ModelConfigManager:
         # 默认模型
         self.defaults: Dict[str, str] = {}
         
+        # 自动选择优先级
+        self.auto_priority: Dict[str, Dict[str, str]] = {}
+        
         # 任务映射
         self.task_mapping: Dict[str, Dict] = {}
         
@@ -92,13 +96,16 @@ class ModelConfigManager:
         # 解析每种模型类型
         for model_type in ["llm", "embedding", "multimodal", "reranker"]:
             type_config = config.get(model_type, {})
-            self.defaults[model_type] = type_config.get("default", "")
+            self.defaults[model_type] = type_config.get("default", "auto")
+            
+            # 加载自动选择优先级
+            self.auto_priority[model_type] = type_config.get("auto_priority", {})
             
             for model_id, model_config in type_config.get("models", {}).items():
                 # 从环境变量读取API Key
                 api_key = model_config.get("api_key", "")
                 if not api_key:
-                    env_key = f"{model_type.upper()}_{model_id.upper()}_API_KEY"
+                    env_key = f"{model_type.upper()}_{model_id.upper().replace('-', '_')}_API_KEY"
                     api_key = os.getenv(env_key, "")
                 
                 self.configs[model_type][model_id] = ModelConfig(
@@ -111,6 +118,7 @@ class ModelConfigManager:
                     temperature=model_config.get("temperature", 0.7),
                     dimension=model_config.get("dimension"),
                     status=ModelStatus(model_config.get("status", "active")),
+                    network=model_config.get("network", "public"),
                     description=model_config.get("description", ""),
                 )
         
@@ -121,7 +129,6 @@ class ModelConfigManager:
     
     def _load_default_config(self) -> None:
         """加载默认配置（从环境变量）"""
-        # 默认LLM配置
         self.configs["llm"]["default"] = ModelConfig(
             name="通义千问",
             provider="tongyi",
@@ -131,7 +138,6 @@ class ModelConfigManager:
             temperature=0.3,
         )
         self.defaults["llm"] = "default"
-        
         self.logger.info("使用默认模型配置（从环境变量）")
     
     def get_config(
@@ -140,28 +146,48 @@ class ModelConfigManager:
         model_id: Optional[str] = None,
     ) -> Optional[ModelConfig]:
         """获取模型配置"""
-        if model_id is None:
-            model_id = self.defaults.get(model_type)
+        # 如果是auto模式，自动选择
+        if model_id is None or model_id == "auto":
+            model_id = self._auto_select_model(model_type)
         
         return self.configs.get(model_type, {}).get(model_id)
     
+    def _auto_select_model(self, model_type: str) -> str:
+        """自动选择模型
+        
+        根据网络环境自动选择合适的模型
+        """
+        # 检查内网是否可用
+        from .network_detector import is_internal_available
+        
+        priority = self.auto_priority.get(model_type, {})
+        
+        if is_internal_available():
+            model_id = priority.get("internal", "")
+            self.logger.info(f"自动选择内网模型: {model_id}")
+        else:
+            model_id = priority.get("public", "")
+            self.logger.info(f"自动选择公网模型: {model_id}")
+        
+        return model_id
+    
     def get_default(self, model_type: str) -> Optional[ModelConfig]:
         """获取默认模型配置"""
-        default_id = self.defaults.get(model_type)
+        default_id = self.defaults.get(model_type, "auto")
         return self.get_config(model_type, default_id)
     
     def get_task_config(self, task: str) -> Dict[str, Any]:
         """获取任务配置"""
         return self.task_mapping.get(task, {})
     
-    def get_model_for_task(self, task: str) -> tuple[Optional[ModelConfig], Dict[str, Any]]:
+    def get_model_for_task(self, task: str) -> Tuple[Optional[ModelConfig], Dict[str, Any]]:
         """获取任务对应的模型配置"""
         task_config = self.task_mapping.get(task, {})
         
         # 获取模型ID
         model_id = task_config.get("model")
         if not model_id:
-            model_id = self.defaults.get("llm")
+            model_id = self.defaults.get("llm", "auto")
         
         # 获取模型配置
         model_config = self.get_config("llm", model_id)
@@ -194,6 +220,7 @@ class ModelConfigManager:
                     "id": model_id,
                     "name": config.name,
                     "provider": config.provider,
+                    "network": config.network,
                     "status": config.status.value,
                     "is_default": model_id == self.defaults.get(mtype),
                 })
@@ -202,7 +229,7 @@ class ModelConfigManager:
     
     def set_default(self, model_type: str, model_id: str) -> bool:
         """设置默认模型"""
-        if model_id in self.configs.get(model_type, {}):
+        if model_id in self.configs.get(model_type, {}) or model_id == "auto":
             self.defaults[model_type] = model_id
             self.logger.info(f"设置默认{model_type}模型: {model_id}")
             return True
@@ -224,6 +251,6 @@ def get_default_model(model_type: str) -> Optional[ModelConfig]:
     return model_config_manager.get_default(model_type)
 
 
-def get_model_for_task(task: str) -> tuple[Optional[ModelConfig], Dict[str, Any]]:
+def get_model_for_task(task: str) -> Tuple[Optional[ModelConfig], Dict[str, Any]]:
     """获取任务模型"""
     return model_config_manager.get_model_for_task(task)

@@ -5,17 +5,15 @@
 # 【重要说明】
 # 1. 敏感信息（API Key）请放在 .env 文件中，不要写在这里
 # 2. 本文件可以提交到git，方便团队共享配置
-# 3. 通过修改 default 字段可以切换默认模型
 #
-# 【支持的平台】
-# - 通义千问（Tongyi）
-# - OpenAI
-# - DeepSeek
-# - MiMo（小米）
-# - Ollama（本地）
+# 【模型选择策略】
+# - "auto": 自动检测内网/公网，选择合适的模型
+# - 具体模型ID: 强制使用指定模型
 #
-# 【配置优先级】
-# 环境变量 > .env文件 > 本配置文件
+# 【网络类型】
+# - internal: 公司内网（1.194.201.134）
+# - public: 公网（DeepSeek、通义千问等）
+# - local: 本地（Ollama）
 #
 # ============================================================
 
@@ -24,40 +22,45 @@
 # 文本大模型配置
 # ============================================================
 llm:
-  default: "qwen3-32b"
+  # 默认模型选择策略
+  # "auto" = 自动检测内网/公网
+  # 具体ID = 强制使用指定模型
+  default: "auto"
+  
+  # 自动选择时的优先级
+  auto_priority:
+    internal: "qwen3-32b"      # 内网优先
+    public: "deepseek-chat"    # 公网备选
   
   models:
-    # ---- 公司内网模型 ----
+    # ---- 内网模型 ----
     qwen3-32b:
       name: "Qwen3-32B-FP8"
       provider: "openai_compatible"
       api_base: "http://1.194.201.134:50178"
-      # api_key 从环境变量读取：LLM_QWEN3_32B_API_KEY
       model: "Qwen3-32B-FP8"
       max_tokens: 4096
       temperature: 0.7
       status: "active"
       network: "internal"
-      description: "通义千问3 32B FP8量化版本，公司内网部署"
+      description: "通义千问3 32B FP8，公司内网，高性能免费"
     
-    # ---- DeepSeek ----
+    # ---- DeepSeek（公网推荐）----
     deepseek-chat:
       name: "DeepSeek-V3"
       provider: "openai_compatible"
       api_base: "https://api.deepseek.com/v1"
-      # api_key 从环境变量读取：DEEPSEEK_API_KEY
       model: "deepseek-chat"
       max_tokens: 4096
       temperature: 0.7
       status: "active"
       network: "public"
-      description: "DeepSeek-V3，国产大模型，性价比高"
+      description: "DeepSeek-V3，性价比高，推荐使用"
     
     deepseek-reasoner:
       name: "DeepSeek-R1"
       provider: "openai_compatible"
       api_base: "https://api.deepseek.com/v1"
-      # api_key 从环境变量读取：DEEPSEEK_API_KEY
       model: "deepseek-reasoner"
       max_tokens: 8192
       temperature: 0.7
@@ -67,57 +70,52 @@ llm:
     
     # ---- MiMo（小米）----
     mimo-7b:
-      name: "MiMo-7B"
+      name: "MiMo-7B-RL"
       provider: "openai_compatible"
       api_base: "https://api.xiaomi.com/v1"
-      # api_key 从环境变量读取：MIMO_API_KEY
       model: "MiMo-7B-RL"
       max_tokens: 4096
       temperature: 0.7
       status: "active"
       network: "public"
-      description: "小米MiMo-7B推理模型"
+      description: "小米MiMo-7B推理模型，价格便宜"
     
     # ---- 通义千问 ----
     tongyi-max:
       name: "通义千问Max"
       provider: "tongyi"
-      # api_key 从环境变量读取：TONGYI_API_KEY
       model: "qwen-max"
       max_tokens: 4096
       temperature: 0.7
       status: "active"
       network: "public"
-      description: "通义千问Max版本，最强能力"
+      description: "通义千问Max，最强能力"
     
     tongyi-plus:
       name: "通义千问Plus"
       provider: "tongyi"
-      # api_key 从环境变量读取：TONGYI_API_KEY
       model: "qwen-plus"
       max_tokens: 4096
       temperature: 0.7
       status: "active"
       network: "public"
-      description: "通义千问Plus版本，均衡性能"
+      description: "通义千问Plus，均衡性能"
     
     tongyi-turbo:
       name: "通义千问Turbo"
       provider: "tongyi"
-      # api_key 从环境变量读取：TONGYI_API_KEY
       model: "qwen-turbo"
       max_tokens: 2048
       temperature: 0.3
       status: "active"
       network: "public"
-      description: "通义千问Turbo版本，速度快"
+      description: "通义千问Turbo，速度快"
     
     # ---- OpenAI ----
     gpt-4o:
       name: "GPT-4o"
       provider: "openai_compatible"
       api_base: "https://api.openai.com/v1"
-      # api_key 从环境变量读取：OPENAI_API_KEY
       model: "gpt-4o"
       max_tokens: 4096
       temperature: 0.7
@@ -125,19 +123,7 @@ llm:
       network: "public"
       description: "OpenAI GPT-4o，多模态大模型"
     
-    gpt-3.5-turbo:
-      name: "GPT-3.5-Turbo"
-      provider: "openai_compatible"
-      api_base: "https://api.openai.com/v1"
-      # api_key 从环境变量读取：OPENAI_API_KEY
-      model: "gpt-3.5-turbo"
-      max_tokens: 2048
-      temperature: 0.7
-      status: "active"
-      network: "public"
-      description: "OpenAI GPT-3.5，速度快、成本低"
-    
-    # ---- 本地模型（Ollama）----
+    # ---- 本地模型 ----
     ollama-qwen2:
       name: "Ollama-Qwen2"
       provider: "openai_compatible"
@@ -147,25 +133,18 @@ llm:
       temperature: 0.7
       status: "active"
       network: "local"
-      description: "本地Ollama Qwen2 7B，免费无需联网"
-    
-    ollama-llama3:
-      name: "Ollama-Llama3"
-      provider: "openai_compatible"
-      api_base: "http://localhost:11434/v1"
-      model: "llama3:8b"
-      max_tokens: 2048
-      temperature: 0.7
-      status: "active"
-      network: "local"
-      description: "本地Ollama Llama3 8B，免费无需联网"
+      description: "本地Ollama，免费无需联网"
 
 
 # ============================================================
 # 向量模型配置
 # ============================================================
 embedding:
-  default: "bgem3"
+  default: "auto"
+  
+  auto_priority:
+    internal: "bgem3"
+    public: "bge-local"
   
   models:
     bgem3:
@@ -176,7 +155,7 @@ embedding:
       dimension: 1024
       status: "active"
       network: "internal"
-      description: "BAAI BGE-M3 多语言嵌入模型"
+      description: "BGE-M3，公司内网，高性能"
     
     bge-local:
       name: "BGE-base-zh-v1.5"
@@ -185,7 +164,7 @@ embedding:
       dimension: 768
       status: "active"
       network: "local"
-      description: "本地BGE中文嵌入模型"
+      description: "本地BGE模型，无需联网"
 
 
 # ============================================================
@@ -200,63 +179,35 @@ reranker:
       provider: "local"
       model_dir: "bge-reranker-base"
       status: "active"
-      enabled: true
       network: "local"
-      description: "本地BGE重排序模型"
+      description: "本地重排序模型"
 
 
 # ============================================================
-# 多模态模型配置
-# ============================================================
-multimodal:
-  default: "qwen2.5-vl"
-  
-  models:
-    qwen2.5-vl:
-      name: "Qwen2.5-VL-32B"
-      provider: "openai_compatible"
-      api_base: "http://1.194.201.134:50179"
-      model: "qwen2.5-vl-32b-Instruct"
-      status: "inactive"
-      network: "internal"
-      description: "通义千问2.5视觉语言模型，待部署"
-
-
-# ============================================================
-# 任务-模型映射配置
+# 任务-模型映射
 # ============================================================
 task_mapping:
   query_rewrite:
-    model: "qwen3-32b"
+    model: null  # 使用默认模型
     max_tokens: 256
     temperature: 0.3
   
   intent_classification:
-    model: "qwen3-32b"
+    model: null
     max_tokens: 128
     temperature: 0.1
   
-  multi_query:
-    model: "qwen3-32b"
-    max_tokens: 512
-    temperature: 0.7
-  
-  hyde:
-    model: "qwen3-32b"
-    max_tokens: 512
-    temperature: 0.7
-  
   answer_generation:
-    model: "qwen3-32b"
+    model: null
     max_tokens: 2048
     temperature: 0.7
   
   reflection:
-    model: "qwen3-32b"
+    model: null
     max_tokens: 512
     temperature: 0.3
   
   function_calling:
-    model: "qwen3-32b"
+    model: null
     max_tokens: 1024
     temperature: 0.3
