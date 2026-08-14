@@ -105,14 +105,19 @@ class ModelConfigManager:
                 # 从环境变量读取API Key
                 api_key = model_config.get("api_key", "")
                 if not api_key:
-                    env_key = f"{model_type.upper()}_{model_id.upper().replace('-', '_')}_API_KEY"
+                    env_key = model_config.get("env_key") or f"{model_type.upper()}_{model_id.upper().replace('-', '_')}_API_KEY"
                     api_key = os.getenv(env_key, "")
+                
+                # 从环境变量读取API Base
+                api_base = model_config.get("api_base", "")
+                if not api_base and model_config.get("api_base_env"):
+                    api_base = os.getenv(model_config["api_base_env"], "")
                 
                 self.configs[model_type][model_id] = ModelConfig(
                     name=model_config.get("name", model_id),
                     provider=model_config.get("provider", "openai_compatible"),
                     model=model_config.get("model", ""),
-                    api_base=model_config.get("api_base"),
+                    api_base=api_base,
                     api_key=api_key,
                     max_tokens=model_config.get("max_tokens", 4096),
                     temperature=model_config.get("temperature", 0.7),
@@ -153,11 +158,7 @@ class ModelConfigManager:
         return self.configs.get(model_type, {}).get(model_id)
     
     def _auto_select_model(self, model_type: str) -> str:
-        """自动选择模型
-        
-        根据网络环境自动选择合适的模型
-        """
-        # 检查内网是否可用
+        """自动选择模型"""
         from .network_detector import is_internal_available
         
         priority = self.auto_priority.get(model_type, {})
