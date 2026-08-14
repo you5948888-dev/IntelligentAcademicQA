@@ -1,21 +1,27 @@
-﻿"""数据模型模块。
+﻿"""模型模块。
 
-提供数据库模型：
-- User: 用户模型
-- Conversation: 对话模型
-- Message: 消息模型
-- Document: 文档模型
-- Feedback: 反馈模型
+提供模型配置和管理功能：
+- 模型配置管理
+- 任务路由
+- LLM工厂
 """
 
-from .user import User
-from .conversation import Conversation, Message
-from .document import Document, Feedback
+from .config_manager import (
+    ModelConfigManager,
+    ModelConfig,
+    ModelStatus,
+    model_config_manager,
+    get_model_config,
+    get_default_model,
+    get_model_for_task,
+)
 
 __all__ = [
-    "User",
-    "Conversation",
-    "Message",
-    "Document",
-    "Feedback",
+    "ModelConfigManager",
+    "ModelConfig",
+    "ModelStatus",
+    "model_config_manager",
+    "get_model_config",
+    "get_default_model",
+    "get_model_for_task",
 ]
