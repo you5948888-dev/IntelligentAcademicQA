@@ -6,6 +6,8 @@ from pathlib import Path
 import uvicorn
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
 
 from .core import LoggerFactory, ConfigFactory, get_logger, DatabaseFactory
 from .core.cache import CacheFactory
@@ -20,6 +22,8 @@ from .api.auth_api import router as auth_router
 from .api.monitor_api import router as monitor_router
 from .api.advanced_api import router as advanced_router
 from .api.evaluation_api import router as evaluation_router
+from .api.model_api import router as model_router
+from .api.chat_api import router as chat_router
 
 
 # 初始化日志
@@ -69,8 +73,8 @@ async def lifespan(app: FastAPI):
 def create_app() -> FastAPI:
     """创建FastAPI应用。"""
     app = FastAPI(
-        title="智能学业问答系统",
-        description="基于RAG的高校智能学业问答系统",
+        title="AgentFlow - AI问答系统",
+        description="基于RAG的智能问答系统，支持多模型切换",
         version="1.0.0",
         lifespan=lifespan,
     )
@@ -92,12 +96,22 @@ def create_app() -> FastAPI:
     # 注册路由
     app.include_router(monitor_router)
     app.include_router(auth_router)
+    app.include_router(model_router)
+    app.include_router(chat_router)
     app.include_router(conversation_router)
     app.include_router(feedback_router)
     app.include_router(knowledge_base_router)
     app.include_router(agent_router)
     app.include_router(advanced_router)
     app.include_router(evaluation_router)
+    
+    # 静态文件
+    app.mount("/static", StaticFiles(directory="templates"), name="static")
+    
+    # 首页
+    @app.get("/")
+    async def index():
+        return FileResponse("templates/agentflow.html")
     
     logger.info("FastAPI应用创建完成")
     
