@@ -1,11 +1,11 @@
 ﻿"""
-Neo4j知识图谱模块
+Neo4j知识图谱模块（支持多项目隔离）
 
 功能：
 1. Neo4j连接管理
 2. 实体和关系的CRUD
-3. 复杂图查询
-4. 可视化支持
+3. 项目数据隔离
+4. 复杂图查询
 """
 
 from typing import List, Dict, Any, Optional
@@ -16,10 +16,9 @@ from ..core import get_logger
 
 logger = get_logger(__name__)
 
+# 项目标识（用于数据隔离）
+PROJECT_NAME = "AgentFlow"
 
-# ============================================================
-# 数据模型
-# ============================================================
 
 class EntityType(str, Enum):
     """实体类型"""
@@ -32,11 +31,11 @@ class EntityType(str, Enum):
 
 class RelationType(str, Enum):
     """关系类型"""
-    BELONGS_TO = "BELONGS_TO"          # 属于
-    CONTAINS = "CONTAINS"              # 包含
-    REQUIRES = "REQUIRES"              # 要求
-    PREREQUISITE = "PREREQUISITE"      # 先修
-    RELATES_TO = "RELATES_TO"          # 相关
+    BELONGS_TO = "BELONGS_TO"
+    CONTAINS = "CONTAINS"
+    REQUIRES = "REQUIRES"
+    PREREQUISITE = "PREREQUISITE"
+    RELATES_TO = "RELATES_TO"
 
 
 @dataclass
@@ -57,12 +56,8 @@ class Relation:
     properties: Dict[str, Any]
 
 
-# ============================================================
-# Neo4j管理器
-# ============================================================
-
 class Neo4jManager:
-    """Neo4j管理器"""
+    """Neo4j管理器（支持多项目）"""
     
     _instance: Optional["Neo4jManager"] = None
     
@@ -83,7 +78,7 @@ class Neo4jManager:
         self,
         uri: str = "bolt://localhost:7687",
         user: str = "neo4j",
-        password: str = "password",
+        password: str = "12345678",
     ):
         """连接Neo4j"""
         try:
@@ -123,15 +118,15 @@ class Neo4jManager:
             return False
     
     # ============================================================
-    # 实体操作
+    # 实体操作（带项目隔离）
     # ============================================================
     
-    def create_entity(self, entity: Entity) -> bool:
-        """创建实体"""
+    def create_entity(self, entity: Entity, project: str = PROJECT_NAME) -> bool:
+        """创建实体（带项目标签）"""
         try:
             with self.driver.session() as session:
                 query = f"""
-                MERGE (n:{entity.type.value} {{id: $id}})
+                MERGE (n:{project}:{entity.type.value} {{id: $id}})
                 SET n.name = $name
                 SET n += $properties
                 RETURN n
@@ -150,12 +145,12 @@ class Neo4jManager:
             self.logger.error(f"创建实体失败: {e}")
             return False
     
-    def get_entity(self, entity_id: str) -> Optional[Dict[str, Any]]:
+    def get_entity(self, entity_id: str, project: str = PROJECT_NAME) -> Optional[Dict[str, Any]]:
         """获取实体"""
         try:
             with self.driver.session() as session:
-                query = """
-                MATCH (n {id: $id})
+                query = f"""
+                MATCH (n:{project} {{id: $id}})
                 RETURN n, labels(n) AS labels
                 """
                 result = session.run(query, id=entity_id)
@@ -175,20 +170,20 @@ class Neo4jManager:
             self.logger.error(f"获取实体失败: {e}")
             return None
     
-    def find_entities_by_name(self, name: str, entity_type: Optional[str] = None) -> List[Dict[str, Any]]:
+    def find_entities_by_name(self, name: str, entity_type: Optional[str] = None, project: str = PROJECT_NAME) -> List[Dict[str, Any]]:
         """根据名称查找实体"""
         try:
             with self.driver.session() as session:
                 if entity_type:
                     query = f"""
-                    MATCH (n:{entity_type})
+                    MATCH (n:{project}:{entity_type})
                     WHERE n.name CONTAINS $name
                     RETURN n, labels(n) AS labels
                     LIMIT 10
                     """
                 else:
-                    query = """
-                    MATCH (n)
+                    query = f"""
+                    MATCH (n:{project})
                     WHERE n.name CONTAINS $name
                     RETURN n, labels(n) AS labels
                     LIMIT 10
@@ -213,16 +208,16 @@ class Neo4jManager:
             return []
     
     # ============================================================
-    # 关系操作
+    # 关系操作（带项目隔离）
     # ============================================================
     
-    def create_relation(self, relation: Relation) -> bool:
+    def create_relation(self, relation: Relation, project: str = PROJECT_NAME) -> bool:
         """创建关系"""
         try:
             with self.driver.session() as session:
                 query = f"""
-                MATCH (a {{id: $source_id}})
-                MATCH (b {{id: $target_id}})
+                MATCH (a:{project} {{id: $source_id}})
+                MATCH (b:{project} {{id: $target_id}})
                 MERGE (a)-[r:{relation.type.value}]->(b)
                 SET r += $properties
                 RETURN r
@@ -246,6 +241,7 @@ class Neo4jManager:
         entity_id: str,
         relation_type: Optional[str] = None,
         direction: str = "outgoing",
+        project: str = PROJECT_NAME,
     ) -> List[Dict[str, Any]]:
         """获取相关实体"""
         try:
@@ -253,34 +249,34 @@ class Neo4jManager:
                 if direction == "outgoing":
                     if relation_type:
                         query = f"""
-                        MATCH (n {{id: $id}})-[r:{relation_type}]->(m)
+                        MATCH (n:{project} {{id: $id}})-[r:{relation_type}]->(m:{project})
                         RETURN m, type(r) AS relation_type, r AS relation
                         """
                     else:
-                        query = """
-                        MATCH (n {id: $id})-[r]->(m)
+                        query = f"""
+                        MATCH (n:{project} {{id: $id}})-[r]->(m:{project})
                         RETURN m, type(r) AS relation_type, r AS relation
                         """
                 elif direction == "incoming":
                     if relation_type:
                         query = f"""
-                        MATCH (m)-[r:{relation_type}]->(n {{id: $id}})
+                        MATCH (m:{project})-[r:{relation_type}]->(n:{project} {{id: $id}})
                         RETURN m, type(r) AS relation_type, r AS relation
                         """
                     else:
-                        query = """
-                        MATCH (m)-[r]->(n {id: $id})
+                        query = f"""
+                        MATCH (m:{project})-[r]->(n:{project} {{id: $id}})
                         RETURN m, type(r) AS relation_type, r AS relation
                         """
                 else:  # both
                     if relation_type:
                         query = f"""
-                        MATCH (n {{id: $id}})-[r:{relation_type}]-(m)
+                        MATCH (n:{project} {{id: $id}})-[r:{relation_type}]-(m:{project})
                         RETURN m, type(r) AS relation_type, r AS relation
                         """
                     else:
-                        query = """
-                        MATCH (n {id: $id})-[r]-(m)
+                        query = f"""
+                        MATCH (n:{project} {{id: $id}}-[r]-(m:{project})
                         RETURN m, type(r) AS relation_type, r AS relation
                         """
                 
@@ -306,15 +302,14 @@ class Neo4jManager:
     # 高级查询
     # ============================================================
     
-    def get_major_info(self, major_name: str) -> Dict[str, Any]:
+    def get_major_info(self, major_name: str, project: str = PROJECT_NAME) -> Dict[str, Any]:
         """获取专业完整信息"""
         try:
             with self.driver.session() as session:
-                # 获取专业及其所属学院
-                query = """
-                MATCH (m:Major)-[:BELONGS_TO]->(c:College)
+                query = f"""
+                MATCH (m:{project}:Major)-[:BELONGS_TO]->(c:{project}:College)
                 WHERE m.name CONTAINS $name
-                OPTIONAL MATCH (m)-[:CONTAINS]->(course:Course)
+                OPTIONAL MATCH (m)-[:CONTAINS]->(course:{project}:Course)
                 RETURN m, c, collect(course) AS courses
                 """
                 result = session.run(query, name=major_name)
@@ -346,15 +341,15 @@ class Neo4jManager:
             self.logger.error(f"获取专业信息失败: {e}")
             return {"error": str(e)}
     
-    def compare_majors(self, major1: str, major2: str) -> Dict[str, Any]:
+    def compare_majors(self, major1: str, major2: str, project: str = PROJECT_NAME) -> Dict[str, Any]:
         """对比两个专业"""
         try:
             with self.driver.session() as session:
-                query = """
-                MATCH (m1:Major)-[:CONTAINS]->(c1:Course)
+                query = f"""
+                MATCH (m1:{project}:Major)-[:CONTAINS]->(c1:{project}:Course)
                 WHERE m1.name CONTAINS $major1
                 WITH m1, collect(c1) AS courses1
-                MATCH (m2:Major)-[:CONTAINS]->(c2:Course)
+                MATCH (m2:{project}:Major)-[:CONTAINS]->(c2:{project}:Course)
                 WHERE m2.name CONTAINS $major2
                 RETURN m1, courses1, m2, collect(c2) AS courses2
                 """
@@ -369,7 +364,6 @@ class Neo4jManager:
                 courses1 = record["courses1"]
                 courses2 = record["courses2"]
                 
-                # 计算共同课程
                 course_names1 = {c["name"] for c in courses1}
                 course_names2 = {c["name"] for c in courses2}
                 common_courses = course_names1 & course_names2
@@ -394,12 +388,12 @@ class Neo4jManager:
             self.logger.error(f"对比专业失败: {e}")
             return {"error": str(e)}
     
-    def get_course_path(self, start_course: str, end_course: str) -> List[List[str]]:
+    def get_course_path(self, start_course: str, end_course: str, project: str = PROJECT_NAME) -> List[List[str]]:
         """获取课程学习路径"""
         try:
             with self.driver.session() as session:
-                query = """
-                MATCH path = (start:Course)-[:PREREQUISITE*..5]->(end:Course)
+                query = f"""
+                MATCH path = (start:{project}:Course)-[:PREREQUISITE*..5]->(end:{project}:Course)
                 WHERE start.name CONTAINS $start AND end.name CONTAINS $end
                 RETURN [node IN nodes(path) | node.name] AS course_path
                 LIMIT 5
@@ -416,13 +410,13 @@ class Neo4jManager:
             self.logger.error(f"获取课程路径失败: {e}")
             return []
     
-    def get_statistics(self) -> Dict[str, Any]:
+    def get_statistics(self, project: str = PROJECT_NAME) -> Dict[str, Any]:
         """获取图谱统计"""
         try:
             with self.driver.session() as session:
                 # 统计各类型节点数量
-                node_count_query = """
-                MATCH (n)
+                node_count_query = f"""
+                MATCH (n:{project})
                 RETURN labels(n) AS label, count(n) AS count
                 """
                 node_counts = {}
@@ -431,8 +425,8 @@ class Neo4jManager:
                     node_counts[label] = record["count"]
                 
                 # 统计关系数量
-                relation_count_query = """
-                MATCH ()-[r]->()
+                relation_count_query = f"""
+                MATCH (:{project})-[r]->(:{project})
                 RETURN type(r) AS type, count(r) AS count
                 """
                 relation_counts = {}
@@ -449,13 +443,30 @@ class Neo4jManager:
         except Exception as e:
             self.logger.error(f"获取统计失败: {e}")
             return {"error": str(e)}
+    
+    def clear_project_data(self, project: str = PROJECT_NAME) -> bool:
+        """清空项目数据"""
+        try:
+            with self.driver.session() as session:
+                query = f"""
+                MATCH (n:{project})
+                DETACH DELETE n
+                """
+                session.run(query)
+            
+            self.logger.info(f"清空项目数据: {project}")
+            return True
+            
+        except Exception as e:
+            self.logger.error(f"清空项目数据失败: {e}")
+            return False
 
 
 # ============================================================
 # 初始化函数
 # ============================================================
 
-def init_neo4j_with_sample_data():
+def init_neo4j_with_sample_data(project: str = PROJECT_NAME):
     """初始化Neo4j并导入示例数据"""
     manager = Neo4jManager()
     
@@ -465,6 +476,9 @@ def init_neo4j_with_sample_data():
         logger.warning(f"Neo4j连接失败，跳过初始化: {e}")
         return False
     
+    # 清空项目数据
+    manager.clear_project_data(project)
+    
     # 创建学院
     colleges = [
         Entity("college_cs", EntityType.COLLEGE, "计算机学院", {}),
@@ -473,84 +487,58 @@ def init_neo4j_with_sample_data():
     ]
     
     for college in colleges:
-        manager.create_entity(college)
+        manager.create_entity(college, project)
     
     # 创建专业
     majors = [
         Entity("major_ai", EntityType.MAJOR, "人工智能", {
-            "level": "undergraduate",
-            "duration": 4,
-            "required_credits": 160,
+            "level": "undergraduate", "duration": 4, "required_credits": 160
         }),
         Entity("major_cs", EntityType.MAJOR, "计算机科学与技术", {
-            "level": "undergraduate",
-            "duration": 4,
-            "required_credits": 160,
+            "level": "undergraduate", "duration": 4, "required_credits": 160
         }),
         Entity("major_se", EntityType.MAJOR, "软件工程", {
-            "level": "undergraduate",
-            "duration": 4,
-            "required_credits": 160,
+            "level": "undergraduate", "duration": 4, "required_credits": 160
         }),
         Entity("major_ai_grad", EntityType.MAJOR, "人工智能（研究生）", {
-            "level": "graduate",
-            "duration": 3,
-            "required_credits": 32,
+            "level": "graduate", "duration": 3, "required_credits": 32
         }),
     ]
     
     for major in majors:
-        manager.create_entity(major)
+        manager.create_entity(major, project)
     
     # 创建课程
     courses = [
-        Entity("course_ds", EntityType.COURSE, "数据结构", {
-            "credits": 4,
-            "type": "required",
-            "semester": "3",
-        }),
-        Entity("course_ml", EntityType.COURSE, "机器学习", {
-            "credits": 3,
-            "type": "required",
-            "semester": "6",
-        }),
-        Entity("course_dl", EntityType.COURSE, "深度学习", {
-            "credits": 3,
-            "type": "elective",
-            "semester": "7",
-        }),
-        Entity("course_cv", EntityType.COURSE, "计算机视觉", {
-            "credits": 3,
-            "type": "elective",
-            "semester": "7",
-        }),
-        Entity("course_nlp", EntityType.COURSE, "自然语言处理", {
-            "credits": 3,
-            "type": "elective",
-            "semester": "7",
-        }),
+        Entity("course_ds", EntityType.COURSE, "数据结构", {"credits": 4, "type": "required", "semester": "3"}),
+        Entity("course_ml", EntityType.COURSE, "机器学习", {"credits": 3, "type": "required", "semester": "6"}),
+        Entity("course_dl", EntityType.COURSE, "深度学习", {"credits": 3, "type": "elective", "semester": "7"}),
+        Entity("course_cv", EntityType.COURSE, "计算机视觉", {"credits": 3, "type": "elective", "semester": "7"}),
+        Entity("course_nlp", EntityType.COURSE, "自然语言处理", {"credits": 3, "type": "elective", "semester": "7"}),
+        Entity("course_os", EntityType.COURSE, "操作系统", {"credits": 4, "type": "required", "semester": "4"}),
+        Entity("course_db", EntityType.COURSE, "数据库原理", {"credits": 3, "type": "required", "semester": "5"}),
     ]
     
     for course in courses:
-        manager.create_entity(course)
+        manager.create_entity(course, project)
     
     # 创建关系
     relations = [
-        # 专业属于学院
         Relation("major_ai", "college_cs", RelationType.BELONGS_TO, {}),
         Relation("major_cs", "college_cs", RelationType.BELONGS_TO, {}),
         Relation("major_se", "college_cs", RelationType.BELONGS_TO, {}),
         Relation("major_ai_grad", "college_cs", RelationType.BELONGS_TO, {}),
-        
-        # 专业包含课程
         Relation("major_ai", "course_ds", RelationType.CONTAINS, {}),
         Relation("major_ai", "course_ml", RelationType.CONTAINS, {}),
         Relation("major_ai", "course_dl", RelationType.CONTAINS, {}),
         Relation("major_ai", "course_cv", RelationType.CONTAINS, {}),
         Relation("major_ai", "course_nlp", RelationType.CONTAINS, {}),
         Relation("major_cs", "course_ds", RelationType.CONTAINS, {}),
-        
-        # 课程先修关系
+        Relation("major_cs", "course_os", RelationType.CONTAINS, {}),
+        Relation("major_cs", "course_db", RelationType.CONTAINS, {}),
+        Relation("major_cs", "course_ml", RelationType.CONTAINS, {}),
+        Relation("major_se", "course_ds", RelationType.CONTAINS, {}),
+        Relation("major_se", "course_db", RelationType.CONTAINS, {}),
         Relation("course_ml", "course_ds", RelationType.PREREQUISITE, {}),
         Relation("course_dl", "course_ml", RelationType.PREREQUISITE, {}),
         Relation("course_cv", "course_dl", RelationType.PREREQUISITE, {}),
@@ -558,9 +546,9 @@ def init_neo4j_with_sample_data():
     ]
     
     for relation in relations:
-        manager.create_relation(relation)
+        manager.create_relation(relation, project)
     
-    logger.info("Neo4j示例数据初始化完成")
+    logger.info(f"Neo4j示例数据初始化完成 (项目: {project})")
     return True
 
 
