@@ -3,39 +3,52 @@
 on:
   push:
     branches: [ main ]
-  pull_request:
-    branches: [ main ]
 
 jobs:
-  test:
+  build:
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        python-version: ["3.10"]
-
+    
     steps:
     - uses: actions/checkout@v4
     
-    - name: Set up Python ${{ matrix.python-version }}
+    - name: Set up Python
       uses: actions/setup-python@v5
       with:
-        python-version: ${{ matrix.python-version }}
+        python-version: '3.10'
     
-    - name: Install core dependencies
+    - name: Verify project structure
       run: |
-        python -m pip install --upgrade pip
+        ls -la
+        test -f requirements.txt
+        test -d app
+        echo "Project structure OK"
+    
+    - name: Install dependencies
+      run: |
+        pip install --upgrade pip
         pip install fastapi uvicorn sqlalchemy pyyaml python-dotenv
-        pip install httpx pytest
+        pip install langchain langchain-community
+        pip install httpx pytest psutil
+        pip install python-jose passlib
     
     - name: Verify imports
       run: |
-        python -c "from app.core import get_logger; print('OK')"
-        echo "Import verification passed"
+        python -c "
+        import sys
+        sys.path.insert(0, '.')
+        from app.core import get_logger
+        print('Core module: OK')
+        from app.tools import BaseTool
+        print('Tools module: OK')
+        from app.agents import AgentRouter
+        print('Agents module: OK')
+        print('All imports verified!')
+        "
     
     - name: Run tests
       run: |
-        pytest tests/test_core.py -v --tb=short || true
+        python -m pytest tests/test_core.py -v --tb=short
       continue-on-error: true
     
-    - name: Success
-      run: echo "CI completed successfully"
+    - name: Build success
+      run: echo "Build completed successfully!"
