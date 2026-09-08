@@ -42,6 +42,26 @@ TEMPLATE_DIR = BASE_DIR / "templates"
 # 运行时内存中的会话历史：key=conversation_id，value=该会话的消息列表。
 conversation_histories: dict[int, list[dict]] = {}
 
+# 内存态会话的容量上限，避免长期运行无限增长：每个会话最多保留 N 条消息，
+# 全局会话数超过上限时淘汰最久未用（字典序首项）。数值可保守调整以权衡记忆长度与内存。
+MAX_CONVERSATIONS = 100
+MAX_CONVERSATION_MESSAGES = 50
+
+
+def trim_session_history(
+    histories: dict[int, list[dict]],
+    conversation_id: int,
+    max_conversations: int = MAX_CONVERSATIONS,
+    max_messages: int = MAX_CONVERSATION_MESSAGES,
+) -> list[dict]:
+    """取某会话历史并施加容量上限：会话数超限淘汰最旧会话，单会话超限截断最旧消息。"""
+    if conversation_id not in histories and len(histories) >= max_conversations:
+        histories.pop(next(iter(histories)))
+    history = histories.setdefault(conversation_id, [])
+    if len(history) > max_messages:
+        del history[: len(history) - max_messages]
+    return history
+
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
@@ -203,8 +223,8 @@ async def stream_response(payload: ChatRequest):
     # - search_type：向量/混合检索方式
     # - top_k：最终保留多少条证据
     # - multi_query / hyde / rerank：答辩演示时可开关的增强策略。
-    # 每个 conversation_id 使用独立历史，确保多会话互不干扰。
-    history = conversation_histories.setdefault(payload.conversation_id, [])
+    # 每个 conversation_id 使用独立历史，确保多会话互不干扰；并施加容量上限防止内存无限增长。
+    history = trim_session_history(conversation_histories, payload.conversation_id)
     return StreamingResponse(
         invoke_rag(query, payload.conversation_id, history, options),
         media_type="text/plain; charset=utf-8",

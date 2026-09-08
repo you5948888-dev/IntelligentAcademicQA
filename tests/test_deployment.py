@@ -107,3 +107,18 @@ def test_system_cache_stats():
     resp = client.get("/system/cache/stats")
     assert resp.status_code == 200
     assert "cache_stats" in resp.json()
+
+
+def test_session_history_bounded():
+    """与会话历史被容量上限约束，防止长期运行内存无限增长。"""
+    histories: dict[int, list[dict]] = {}
+    # 会话数上限：新增会话超限时淘汰最旧会话。
+    for i in range(120):
+        entry.trim_session_history(histories, i)
+    assert len(histories) <= 100, len(histories)
+    # 单会话消息数上限：追加超出后截断最旧消息。
+    hist = entry.trim_session_history(histories, 9999)
+    for i in range(60):
+        hist.append({"role": "user", "content": str(i)})
+    entry.trim_session_history(histories, 9999)
+    assert len(histories[9999]) <= 50, len(histories[9999])
