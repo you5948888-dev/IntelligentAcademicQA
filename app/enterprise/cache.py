@@ -248,6 +248,15 @@ class MemoryCache:
             self.expiry[key] = time.time() + ex
         return True
 
+    def setex(self, name: str, time: int, value: str) -> bool:
+        """兼容 Redis SETEX(name, time, value)：带过期时间写入。
+
+        RedisManager 的写入路径统一走 `client.setex(key, ttl, serialized)`，
+        因此必须遵循 Redis 的「name, time, value」实参顺序——否则过期时间会被
+        当成 value 写入导致“内存降级”分支静默失败。这里复用到 set(key, value, ex)。
+        """
+        return self.set(name, value, ex=time)
+
     def delete(self, key: str) -> int:
         if key in self.cache:
             del self.cache[key]
