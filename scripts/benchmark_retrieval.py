@@ -26,15 +26,23 @@ CASES: list[tuple[str, list[str] | None]] = [
     ("缓考怎么申请", ["学生手册"]),
     ("奖学金评定标准是什么", ["学生手册"]),
     ("人工智能专业有哪些核心专业课", ["人工智能专业培养方案"]),
-    ("英语四级没过影响毕业吗", None),  # 需跨库推理，仅观察 top 命中分布
+    ("英语四级没过影响毕业吗", ["学生手册"]),
 ]
 
-OPTIONS = {"top_k": 3, "multi_query": False, "hyde": False, "rerank": False, "search_type": "hybrid"}
+OPTIONS = {
+    "top_k": 3,
+    "multi_query": False,
+    "hyde": False,
+    "rerank": False,
+    "search_type": "hybrid",
+}
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="检索质量基准")
-    parser.add_argument("--fail", action="store_true", help="有期望标注的问题全部未命中时以退出码 1 结束")
+    parser.add_argument(
+        "--fail", action="store_true", help="有期望标注的问题全部未命中时以退出码 1 结束"
+    )
     args = parser.parse_args()
 
     try:

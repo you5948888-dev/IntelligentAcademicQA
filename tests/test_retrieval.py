@@ -231,5 +231,19 @@ def test_enhancements_fallback_on_non_runnable_llm():
     assert intent and "retrieval_focus" in intent
 
 
+def test_common_keywords_cover_exam_policy():
+    """考试/证书授予类话题应限定全校通用，而不是被专业词钉在单个培养方案上。"""
+    from retrieval.constants import COMMON_KEYWORDS
+    from retrieval.intent import extract_major_filter
+
+    # 词表补齐后，此类事务词必须存在（防回退）。
+    assert "四级" in COMMON_KEYWORDS and "缓考" in COMMON_KEYWORDS
+    assert "补考" in COMMON_KEYWORDS and "重修" in COMMON_KEYWORDS
+
+    # “英语四级没过影响毕业吗”中“英语”是语种而非专业意图，必须按事务走全校通用。
+    flt = extract_major_filter("英语四级没过影响毕业吗")
+    assert flt == {"college": {"$eq": "全校通用"}}, flt
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
