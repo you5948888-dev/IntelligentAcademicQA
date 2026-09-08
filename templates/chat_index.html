@@ -488,6 +488,7 @@
         <div class="top-actions">
           <button class="stop-btn" id="stop-btn">■ 停止</button>
           <button class="ghost-btn" id="clear-btn">清空当前会话</button>
+          <button class="ghost-btn" id="export-btn">导出会话</button>
           <button class="ghost-btn" id="mobile-new-btn">新建会话</button>
         </div>
       </div>
@@ -570,12 +571,39 @@
     function stopStreaming() {
       if (activeAbortController) activeAbortController.abort();
     }
+
+    // 把当前会话导出为 Markdown 文件，方便保存与复用。
+    function exportConversationAsMarkdown() {
+      const box = document.getElementById('chat-box');
+      const rows = box ? box.querySelectorAll('.msg-row') : [];
+      if (!rows.length) return;
+      const parts = ['# 智能学业问答 · 会话导出\n'];
+      rows.forEach(function (row, i) {
+        const msg = row.querySelector('.msg');
+        if (!msg) return;
+        const text = msg.innerText.trim();
+        if (!text) return;
+        const role = row.classList.contains('user') ? '用户' : '助手';
+        parts.push('## 第' + (i + 1) + '轮 · ' + role + '\n\n' + text + '\n');
+      });
+      const blob = new Blob([parts.join('\n')], { type: 'text/markdown;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'rag会话导出.md';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    }
     const liveChannel = typeof BroadcastChannel !== 'undefined'
       ? new BroadcastChannel(LIVE_CHANNEL_NAME)
       : null;
     const sourceModal = document.getElementById('source-modal');
     const sourceModalTitle = document.getElementById('source-modal-title');
     const sourceModalBody = document.getElementById('source-modal-body');
+    const exportBtn = document.getElementById('export-btn');
+    if (exportBtn) exportBtn.addEventListener('click', exportConversationAsMarkdown);
     const closeSourceModalBtn = document.getElementById('close-source-modal-btn');
 
     // 把问答流式过程广播给 /debug 页面，实现实时联动调试。
