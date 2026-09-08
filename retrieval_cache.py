@@ -6,7 +6,6 @@ from pathlib import Path
 from threading import Lock
 from typing import Any
 
-
 BASE_DIR = Path(__file__).resolve().parent
 VECTORSTORE_DIR = BASE_DIR / "vectorstore"
 CACHE_DIR = BASE_DIR / ".cache" / "retrieval"
@@ -55,7 +54,9 @@ class LayeredTTLCache:
             "value": value,
         }
         try:
-            self._cache_file(key).write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+            self._cache_file(key).write_text(
+                json.dumps(payload, ensure_ascii=False), encoding="utf-8"
+            )
         except Exception:
             return
 

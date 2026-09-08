@@ -1,8 +1,3 @@
-﻿from contextlib import asynccontextmanager
-from pathlib import Path
-import shutil
-import traceback
-
 """系统 Web 入口。
 
 答辩定位：
@@ -11,6 +6,11 @@ import traceback
 - 知识库维护：`/upload` 上传入库，`/reindex` 全量重建向量库。
 - 溯源与运维：`/source/preview` 查看原文，`/system/cache/*` 查看或清空检索缓存。
 """
+
+import shutil
+import traceback
+from contextlib import asynccontextmanager
+from pathlib import Path
 
 import uvicorn
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
@@ -28,7 +28,6 @@ from rag_eval_cache import chat_history, invoke_rag
 from retrieve import get_retrieval_cache_stats, reset_retrieval_caches
 from source_preview_service import load_source_preview_payload
 from upload_service import build_upload_path
-
 
 BASE_DIR = Path(__file__).resolve().parent
 TEMPLATE_DIR = BASE_DIR / "templates"
@@ -132,7 +131,11 @@ async def stream_response(payload: ChatRequest):
     if not query:
         raise HTTPException(status_code=400, detail="问题不能为空")
 
-    options = payload.options.model_dump() if hasattr(payload.options, "model_dump") else payload.options.dict()
+    options = (
+        payload.options.model_dump()
+        if hasattr(payload.options, "model_dump")
+        else payload.options.dict()
+    )
     # options 会传入 retrieval.pipeline.retrieve_documents：
     # - search_type：向量/混合检索方式
     # - top_k：最终保留多少条证据
@@ -150,7 +153,9 @@ async def source_preview(payload: SourcePreviewRequest):
     """溯源预览接口：根据检索结果中的文件路径和页码展示原文。"""
 
     try:
-        return JSONResponse(load_source_preview_payload(payload.file_path, payload.page, payload.source_file))
+        return JSONResponse(
+            load_source_preview_payload(payload.file_path, payload.page, payload.source_file)
+        )
     except Exception as exc:
         traceback.print_exc()
         return error_json(f"原文预览加载失败：{exc}", status_code=500, detail=str(exc))

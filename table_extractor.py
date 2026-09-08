@@ -4,21 +4,22 @@
 # pip install pdfplumber
 
 import re
-import pdfplumber
 from pathlib import Path
+
+import pdfplumber
 from langchain_core.documents import Document
 
 
 def fill_merged_cells(table: list[list]) -> list[list]:
     """
-    填充合并单元格（向下填充 None 值）。
-单
-    PDF 表格中，合并元格的后续行在解析时显示为 None。
-    例如：
-      ["通识教育", "通识必修课", "952", "54"]
-      [None,       "通识选修课", "160", "10"]   ← None 应填充为 "通识教育"
+        填充合并单元格（向下填充 None 值）。
+    单
+        PDF 表格中，合并元格的后续行在解析时显示为 None。
+        例如：
+          ["通识教育", "通识必修课", "952", "54"]
+          [None,       "通识选修课", "160", "10"]   ← None 应填充为 "通识教育"
 
-    此函数将每列中的 None 替换为该列上方最近的非 None 值。
+        此函数将每列中的 None 替换为该列上方最近的非 None 值。
     """
     if not table:
         return table
@@ -52,17 +53,17 @@ def clean_cell(text) -> str:
         return ""
     text = str(text).strip()
     # 去除 OCR 产生的字符间空格（如 "学 分" → "学分"）
-    text = re.sub(r'(?<=[一-鿿])s+(?=[一-鿿])', '', text)
+    text = re.sub(r"(?<=[一-鿿])s+(?=[一-鿿])", "", text)
     # 合并多余空白
-    text = re.sub(r'\s+', ' ', text)
+    text = re.sub(r"\s+", " ", text)
     return text.strip()
 
 
 def table_to_structured_text(
-        table: list[list],
-        table_title: str = "",
-        college: str = "",
-        major: str = "",
+    table: list[list],
+    table_title: str = "",
+    college: str = "",
+    major: str = "",
 ) -> str:
     """
     将表格（二维列表）转换为结构化自然语言文本，便于语义检索。
@@ -94,7 +95,7 @@ def table_to_structured_text(
             continue
 
         parts = []
-        for h, c in zip(headers, cells):
+        for h, c in zip(headers, cells, strict=False):
             if c:  # 只包含有值的列
                 # 将“表头: 单元格值”拼成自然语言，向量检索比原始二维表更容易命中。
                 if h:
@@ -121,17 +122,17 @@ def extract_text_near_table(page, table_bbox, chars_above=80) -> str:
         crop = page.within_bbox(search_bbox)
         text = crop.extract_text() or ""
         # 取最后一行非空内容作为标题
-        lines = [l.strip() for l in text.split("\n") if l.strip()]
+        lines = [line.strip() for line in text.split("\n") if line.strip()]
         return lines[-1] if lines else ""
     except Exception:
         return ""
 
 
 def load_pdf_with_tables(
-        file_path: str,
-        college: str = "",
-        major: str = "",
-        source_file: str = "",
+    file_path: str,
+    college: str = "",
+    major: str = "",
+    source_file: str = "",
 ) -> list[Document]:
     """
     使用 pdfplumber 加载 PDF，分别提取：
@@ -190,45 +191,52 @@ def load_pdf_with_tables(
 
                 if structured_text and len(structured_text) > 20:
                     # 表格片段设置 doc_type=table，后续 field_boost 会对学分/学时问题额外加权。
-                    documents.append(Document(
-                        page_content=structured_text,
-                        metadata={
-                            **page_meta,
-                            "doc_type": "table",
-                            "table_title": title,
-                        }
-                    ))
+                    documents.append(
+                        Document(
+                            page_content=structured_text,
+                            metadata={
+                                **page_meta,
+                                "doc_type": "table",
+                                "table_title": title,
+                            },
+                        )
+                    )
 
             # 2. 提取表格以外的普通文本
             # 裁剪掉表格区域，只留普通文本
             if table_bboxes:
                 # 将表格区域遮住后提取文本
-                remaining = page
                 try:
                     # 当前版本保留整页文本作为补充证据，表格内容则由上面的结构化表格负责精确命中。
-                    text = page.extract_text(
-                        x_tolerance=3,
-                        y_tolerance=3,
-                    ) or ""
+                    text = (
+                        page.extract_text(
+                            x_tolerance=3,
+                            y_tolerance=3,
+                        )
+                        or ""
+                    )
                     # 过滤掉已在表格中提取的内容（简单方法：按行过滤）
                     # 更精确的做法：用 page.filter() 去除表格行坐标
                     if text.strip():
-                        documents.append(Document(
-                            page_content=text.strip(),
-                            metadata={
-                                **page_meta,
-                                "doc_type": "text",
-                            }
-                        ))
+                        documents.append(
+                            Document(
+                                page_content=text.strip(),
+                                metadata={
+                                    **page_meta,
+                                    "doc_type": "text",
+                                },
+                            )
+                        )
                 except Exception as e:
                     print(f"  [警告] 第{page_num}页文本提取失败: {e}")
             else:
                 # 无表格，直接提取全页文本
                 text = page.extract_text() or ""
                 if text.strip():
-                    documents.append(Document(
-                        page_content=text.strip(),
-                        metadata={**page_meta, "doc_type": "text"}
-                    ))
+                    documents.append(
+                        Document(
+                            page_content=text.strip(), metadata={**page_meta, "doc_type": "text"}
+                        )
+                    )
 
     return documents

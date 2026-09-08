@@ -8,7 +8,6 @@
 """
 
 import json
-import os
 import re
 import shutil
 import uuid
@@ -16,18 +15,17 @@ from pathlib import Path
 from typing import Iterable
 
 import torch
+from langchain_chroma import Chroma
 from langchain_community.document_loaders import (
     TextLoader,
     UnstructuredExcelLoader,
     UnstructuredMarkdownLoader,
     UnstructuredWordDocumentLoader,
 )
-from langchain_chroma import Chroma
 from langchain_core.documents import Document
 from langchain_text_splitters import MarkdownHeaderTextSplitter, RecursiveCharacterTextSplitter
 
 from table_extractor import load_pdf_with_tables
-
 
 BASE_DIR = Path(__file__).resolve().parent
 # 目录说明：
@@ -375,8 +373,12 @@ def split_documents(documents: Iterable[Document]) -> list[Document]:
     )
 
     split_text_docs: list[Document] = []
-    normal_docs = [doc for doc in text_docs if doc.metadata.get("file_ext") not in {".md", ".markdown"}]
-    markdown_docs = [doc for doc in text_docs if doc.metadata.get("file_ext") in {".md", ".markdown"}]
+    normal_docs = [
+        doc for doc in text_docs if doc.metadata.get("file_ext") not in {".md", ".markdown"}
+    ]
+    markdown_docs = [
+        doc for doc in text_docs if doc.metadata.get("file_ext") in {".md", ".markdown"}
+    ]
 
     if normal_docs:
         split_text_docs.extend(splitter.split_documents(normal_docs))
@@ -414,7 +416,7 @@ def rebuild_vectorstore(documents: list[Document] | None = None) -> dict:
     if documents is None:
         documents = split_documents(clean_documents(load_documents()))
 
-    vectorstore = Chroma.from_documents(
+    Chroma.from_documents(
         documents=documents,
         embedding=get_embedding_model(),
         persist_directory=str(VECTORSTORE_DIR),

@@ -11,7 +11,6 @@ from typing import Any
 
 from retrieve import get_llm, get_rag_chain, retrieve_documents
 
-
 DEBUG_START = "\n\n<<<DEBUG_JSON_START>>>\n"
 DEBUG_END = "\n<<<DEBUG_JSON_END>>>\n"
 SOURCES_START = "\n\n<<<SOURCES_START>>>\n"
@@ -40,7 +39,9 @@ def build_source_footer(sources: list[dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
-async def invoke_rag(query: str, conversation_id: int, history: list[dict[str, Any]], options: dict | None = None):
+async def invoke_rag(
+    query: str, conversation_id: int, history: list[dict[str, Any]], options: dict | None = None
+):
     """执行一次完整 RAG 问答，并以流式 chunk 形式返回给前端。"""
 
     user_input = {"query": query, "history": history}
@@ -81,12 +82,19 @@ async def invoke_rag(query: str, conversation_id: int, history: list[dict[str, A
 
 
 if __name__ == "__main__":
+
     async def main():
         async for chunk in invoke_rag(
             query="人工智能专业毕业学分要求是什么",
             conversation_id=1,
             history=chat_history,
-            options={"multi_query": True, "hyde": True, "rerank": True, "top_k": 6, "search_type": "hybrid"},
+            options={
+                "multi_query": True,
+                "hyde": True,
+                "rerank": True,
+                "top_k": 6,
+                "search_type": "hybrid",
+            },
         ):
             print(chunk, end="", flush=True)
 

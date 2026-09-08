@@ -86,11 +86,7 @@ LIMIT 200
 from app.knowledge_graph.neo4j_manager import Neo4jManager
 
 manager = Neo4jManager()
-manager.connect(
-    uri="bolt://localhost:7687",
-    user="neo4j",
-    password="agentflow123"
-)
+manager.connect(uri="bolt://localhost:7687", user="neo4j", password="agentflow123")
 ```
 
 ### 2. 查询专业信息
@@ -195,10 +191,10 @@ info = manager.get_major_info("人工智能")
 
 answer = f"""
 人工智能专业：
-- 所属学院：{info['college']}
-- 学制：{info['properties']['duration']}年
-- 毕业学分：{info['properties']['required_credits']}学分
-- 主要课程：{', '.join([c['name'] for c in info['courses'][:5]])}
+- 所属学院：{info["college"]}
+- 学制：{info["properties"]["duration"]}年
+- 毕业学分：{info["properties"]["required_credits"]}学分
+- 主要课程：{", ".join([c["name"] for c in info["courses"][:5]])}
 """
 ```
 
@@ -210,13 +206,13 @@ comparison = manager.compare_majors("人工智能", "计算机科学与技术")
 
 answer = f"""
 相同点：
-- 共同课程：{', '.join(comparison['common_courses'])}
+- 共同课程：{", ".join(comparison["common_courses"])}
 
 人工智能独有：
-{chr(10).join(['- ' + c for c in comparison['unique_to_major1']])}
+{chr(10).join(["- " + c for c in comparison["unique_to_major1"]])}
 
 计算机科学与技术独有：
-{chr(10).join(['- ' + c for c in comparison['unique_to_major2']])}
+{chr(10).join(["- " + c for c in comparison["unique_to_major2"]])}
 """
 ```
 
