@@ -213,9 +213,27 @@
       padding-bottom: 120px;
     }
 
-    .msg-row { display: flex; }
+    .msg-row { display: flex; align-items: flex-end; }
     .msg-row.user { justify-content: flex-end; }
     .msg-row.assistant { justify-content: flex-start; }
+    .msg-row.assistant .copy-btn {
+      flex: 0 0 auto;
+      margin-left: 8px;
+      border: 1px solid var(--line);
+      background: transparent;
+      color: var(--sub);
+      font-size: 12px;
+      line-height: 1;
+      border-radius: 8px;
+      padding: 6px 10px;
+      cursor: pointer;
+      opacity: 0;
+      transition: opacity .15s ease;
+    }
+    .msg-row.assistant:hover .copy-btn { opacity: 1; }
+    .msg-row.assistant .copy-btn:hover { color: var(--primary); border-color: var(--primary); }
+    .msg-row.assistant .copy-btn.ok { color: #1a7f37; border-color: #1a7f37; opacity: 1; }
+    .msg-row.assistant .copy-btn.err { color: #c0392b; border-color: #c0392b; opacity: 1; }
 
     .msg {
       max-width: min(86%, 760px);
@@ -819,9 +837,49 @@
       }
 
       row.appendChild(msg);
+
+      if (role === 'assistant') {
+        const copyBtn = document.createElement('button');
+        copyBtn.type = 'button';
+        copyBtn.className = 'copy-btn';
+        copyBtn.textContent = '复制';
+        copyBtn.setAttribute('aria-label', '复制回答');
+        copyBtn.addEventListener('click', () => copyAnswer(msg, copyBtn));
+        row.appendChild(copyBtn);
+      }
+
       chatBox.appendChild(row);
       chatBox.scrollTop = chatBox.scrollHeight;
       return msg;
+    }
+
+    function copyAnswer(msg, btn) {
+      // 复制助手气泡正文（纯文本）；优先 Clipboard API，降级到 execCommand。
+      const text = (msg.innerText || msg.textContent || '').trim();
+      const done = ok => {
+        const orig = btn.textContent;
+        btn.textContent = ok ? '已复制' : '复制失败';
+        btn.classList.toggle('ok', ok);
+        btn.classList.toggle('err', !ok);
+        setTimeout(() => {
+          btn.textContent = orig;
+          btn.classList.remove('ok', 'err');
+        }, 1200);
+      };
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        navigator.clipboard.writeText(text).then(() => done(true)).catch(() => done(false));
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        let ok = false;
+        try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+        document.body.removeChild(ta);
+        done(ok);
+      }
     }
 
     function renderActiveMessages() {
