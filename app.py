@@ -8,6 +8,7 @@
 """
 
 import shutil
+import time
 import traceback
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -18,7 +19,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from app.monitoring.prometheus import get_metrics, get_metrics_content_type
+from app.monitoring.prometheus import get_metrics, get_metrics_content_type, track_request
 from indexing import (
     SUPPORTED_EXTENSIONS,
     ensure_directories,
@@ -56,6 +57,44 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(title="Intelligent Academic Q&A System", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=str(TEMPLATE_DIR)), name="static")
+
+
+class RequestMetricsMiddleware:
+    """轻量 ASGI 请求指标中间件。
+
+    覆盖目的：只读取响应起始帧的 HTTP 状态码并打点，不透传/缓冲响应体，
+    因此不会破坏 `/chat/stream` 的 SSE 流式输出（BaseHTTPMiddleware 会 buffer 响应体，需避免）。
+
+    `/metrics` 自身被 Prometheus 周期性抓取，会污染请求计数，这里主动跳过。
+    """
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["path"] == "/metrics":
+            return await self.app(scope, receive, send)
+
+        start = time.time()
+        status = 500
+        path = scope.get("path", "")
+        method = scope.get("method", "")
+
+        async def wrapped_send(message):
+            nonlocal status
+            if message["type"] == "http.response.start":
+                status = message["status"]
+                track_request(method, path, status, time.time() - start)
+            await send(message)
+
+        try:
+            await self.app(scope, receive, wrapped_send)
+        except Exception:
+            track_request(method, path, 500, time.time() - start)
+            raise
+
+
+app.add_middleware(RequestMetricsMiddleware)
 
 
 def error_json(message: str, status_code: int = 400, **extra) -> JSONResponse:
