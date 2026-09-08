@@ -9,7 +9,10 @@ import asyncio
 import json
 from typing import Any
 
+from app.core.logger import get_logger
 from retrieve import get_llm, get_rag_chain, retrieve_documents
+
+logger = get_logger("rag.eval_cache")
 
 DEBUG_START = "\n\n<<<DEBUG_JSON_START>>>\n"
 DEBUG_END = "\n<<<DEBUG_JSON_END>>>\n"
@@ -56,7 +59,7 @@ async def invoke_rag(
             answer += chunk
             yield chunk
     except Exception as exc:
-        print(f"[generation fallback] {exc}")
+        logger.warning("生成链路回退，返回检索证据：%s", exc)
         fallback_answer = (
             "模型服务当前连接异常，未能完成最终生成。\n"
             "我已经完成了检索，你可以先参考下面的证据片段，或稍后重试。"

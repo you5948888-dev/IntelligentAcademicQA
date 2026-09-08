@@ -9,7 +9,6 @@
 
 import shutil
 import time
-import traceback
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -19,6 +18,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from app.core.logger import get_logger
 from app.monitoring.prometheus import get_metrics, get_metrics_content_type, track_request
 from indexing import (
     SUPPORTED_EXTENSIONS,
@@ -30,6 +30,8 @@ from rag_eval_cache import chat_history, invoke_rag
 from retrieve import get_retrieval_cache_stats, reset_retrieval_caches
 from source_preview_service import load_source_preview_payload
 from upload_service import build_upload_path
+
+logger = get_logger("rag.api")
 
 # 预警：app 包是独立命名空间（app/__init__.py 为空），导入其监控模块不会触发
 # 整棵 app/langchain 依赖树，确保部署入口保持轻量。
@@ -113,7 +115,7 @@ async def http_exception_handler(_: Request, exc: HTTPException):
 
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(_: Request, exc: Exception):
-    traceback.print_exc()
+    logger.exception("未捕获异常")
     return error_json(f"服务器内部错误：{exc}", status_code=500, detail=str(exc))
 
 
@@ -200,7 +202,7 @@ async def source_preview(payload: SourcePreviewRequest):
             load_source_preview_payload(payload.file_path, payload.page, payload.source_file)
         )
     except Exception as exc:
-        traceback.print_exc()
+        logger.exception("原文预览加载异常")
         return error_json(f"原文预览加载失败：{exc}", status_code=500, detail=str(exc))
 
 
@@ -228,7 +230,7 @@ async def upload_documents(files: list[UploadFile] = File(...)):
             with target_path.open("wb") as buffer:
                 shutil.copyfileobj(upload.file, buffer)
         except Exception as exc:
-            traceback.print_exc()
+            logger.exception("上传文件保存异常")
             return error_json(
                 f"文件保存失败：{upload.filename or '未知文件'}，{exc}",
                 status_code=500,
@@ -244,7 +246,7 @@ async def upload_documents(files: list[UploadFile] = File(...)):
         # 第二层处理：解析文档、清洗、切块、追加到 Chroma 向量库。
         stats = ingest_uploaded_files(saved_paths)
     except Exception as exc:
-        traceback.print_exc()
+        logger.exception("上传文件入库处理异常")
         doc_files = [path.name for path in saved_paths if path.suffix.lower() == ".doc"]
         message = f"文件已保存，但入库失败：{exc}"
         if doc_files:
@@ -277,7 +279,7 @@ async def reindex_documents():
         # 全量重建会删除旧 vectorstore，再扫描 knowledge_base 重新入库。
         stats = rebuild_vectorstore()
     except Exception as exc:
-        traceback.print_exc()
+        logger.exception("知识库重建异常")
         return error_json(f"知识库重建失败：{exc}", status_code=500, detail=str(exc))
 
     reset_retrieval_caches()
