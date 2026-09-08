@@ -1,0 +1,80 @@
+# ============================================================
+# 智能学业问答系统 - .dockerignore
+# 说明：docker build 不会读 .gitignore，必须单独排除大文件、
+# 本地数据、缓存与敏感信息，避免镜像体积膨胀与信息泄露。
+# ============================================================
+
+# --- 版本控制 ---
+.git
+.gitignore
+.dockerignore
+
+# --- 环境与敏感信息（绝不进镜像/图层） ---
+.env
+.env.local
+.env.production
+.env.internal
+.env.dataset
+*.pem
+*.key
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# --- 数据文件（生产用 Compose volume 挂载，不必打包） ---
+data/
+logs/
+*.db
+*.sqlite
+*.sqlite3
+
+# --- 知识库原始文档 & 向量库（大文件） ---
+knowledge_base/
+vectorstore/
+chroma/
+
+# --- 本地模型（体积巨大，按需挂载/外部拉取） ---
+bge-base-zh-v1.5/
+bge-reranker-base/
+models/
+*.bin
+*.pt
+*.pth
+*.onnx
+*.h5
+
+# --- Neo4j 数据 ---
+neo4j_data/
+neo4j_logs/
+
+# --- 缓存 ---
+.cache/
+.cache/
+*.cache
+
+# --- IDE / OS / 临时 ---
+.idea/
+.vscode/
+*.swp
+~$*
+Thumbs.db
+.DS_Store
+*.tmp
+*.temp
+*.bak
+
+# --- 报告产物 ---
+test_results/
+benchmark_results/
+*.log

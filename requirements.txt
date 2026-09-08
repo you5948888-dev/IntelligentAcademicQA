@@ -3,12 +3,24 @@ fastapi>=0.100.0
 uvicorn>=0.23.0
 python-multipart>=0.0.6
 python-dotenv>=1.0.0
+pydantic>=2.0.0
+starlette>=0.27.0
 
 # AI/ML
 langchain>=0.1.0
 langchain-community>=0.0.10
 langchain-chroma>=0.1.0
 langchain-text-splitters>=0.0.1
+torch>=2.0.0
+transformers>=4.30.0
+numpy>=1.24.0
+openai>=1.0.0
+
+# 数据处理
+pandas>=2.0.0
+
+# Windows 专用（.doc/.xls 转换与 COM；其他平台按环境缺省）
+pywin32>=306; sys_platform == "win32"
 
 # 文档处理
 markdown>=3.5
