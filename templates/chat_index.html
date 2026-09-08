@@ -1089,7 +1089,16 @@
           signal: abortController.signal
         });
 
-        if (!response.ok) throw new Error('请求失败');
+        if (!response.ok) {
+          // 非 2xx：读取后端错误 JSON（{detail/message}），把具体原因展示给用户，
+          // 而不是笼统的“请求失败”。
+          let errMsg = `请求失败（HTTP ${response.status}）`;
+          try {
+            const errBody = await response.json();
+            errMsg = pickErrorMessage(errBody, errMsg);
+          } catch { /* 非 JSON 响应体则保留默认文案 */ }
+          throw new Error(errMsg);
+        }
 
         const typingNode = document.getElementById(typingId);
         if (typingNode && typingNode.parentElement) typingNode.parentElement.remove();
@@ -1145,19 +1154,22 @@
           return;
         }
 
-        appendMessageNode('assistant', '请求失败，请检查后端服务是否正常。', false);
+        const errMsg = (error && error.message)
+          ? error.message
+          : '请求失败，请检查后端服务是否正常。';
+        appendMessageNode('assistant', errMsg, false);
         const active = getActiveSession();
         if (active) {
-          active.messages.push({ role: 'assistant', type: 'assistant_raw', content: '请求失败，请检查后端服务是否正常。' });
+          active.messages.push({ role: 'assistant', type: 'assistant_raw', content: errMsg });
           active.updatedAt = Date.now();
           saveSessions();
         }
         broadcastLiveEvent({
           type: 'qa_stream_error',
+          message: errMsg,
           streamId,
           sessionId: session.id,
           query,
-          message: '请求失败，请检查后端服务是否正常。'
         });
         activeAbortController = null;
         setStreamingUI(false);
