@@ -72,6 +72,7 @@ def function_name(param1: str, param2: int) -> dict:
 ```python
 from typing import Optional, List, Dict, Any
 
+
 def process_data(
     data: List[Dict[str, Any]],
     config: Optional[Dict[str, Any]] = None,
@@ -137,16 +138,17 @@ pytest --cov=app tests/
 import pytest
 from app.core import ExceptionFactory
 
+
 class TestMyFeature:
     def setup_method(self):
         """测试前准备。"""
         pass
-    
+
     def test_success_case(self):
         """测试成功情况。"""
         result = my_function("input")
         assert result == "expected"
-    
+
     def test_error_case(self):
         """测试异常情况。"""
         with pytest.raises(ExceptionFactory.validation):
