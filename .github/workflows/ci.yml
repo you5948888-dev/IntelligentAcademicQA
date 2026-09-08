@@ -53,9 +53,11 @@ jobs:
           print('Core / tools / agents imports: OK')
           "
 
-      - name: Run tests
+      - name: Run tests with coverage
         run: |
-          python -m pytest -q --tb=short
+          python -m pytest -q --tb=short --cov=app --cov=retrieval --cov-report=term-missing
 
       - name: Summary
-        run: echo "Lint + tests passed for Python ${{ matrix.python-version }}."
+        run: |
+          echo "Lint + tests passed for Python ${{ matrix.python-version }}."
+          echo "Coverage report generated in an earlier step (term-missing); baseline is intentionally not gated to allow heavy model-dependent retrieval paths. See project README for metric-observability and retrieval-smoke tooling."
