@@ -1,4 +1,4 @@
-﻿# AgentFlow - 智能学业问答系统
+# AgentFlow - 智能学业问答系统
 
 基于 RAG + 知识图谱 + 多智能体的高校智能问答系统。
 
@@ -36,8 +36,11 @@ cp .env.example .env
 ### 3. 启动服务
 
 ```bash
-python app/main.py
+# 主部署入口（已实测通过）
+python app.py
 ```
+
+> 其他等价入口：`python main.py`、`python -m uvicorn app:app --host 0.0.0.0 --port 8089`（app 包完整版）。
 
 ### 4. 访问页面
 
@@ -46,6 +49,18 @@ python app/main.py
 | 问答页面 | http://localhost:8089 |
 | 知识库管理 | http://localhost:8089/admin/knowledge |
 | API文档 | http://localhost:8089/docs |
+| 健康检查 | http://localhost:8089/health |
+| Prometheus指标 | http://localhost:8089/metrics |
+
+### 5. 自检工具
+
+```bash
+# 依赖清单完备性审计（CI 中强制）
+python scripts/audit_dependencies.py --fail
+
+# 真实检索健康自检（加载 BGE + Chroma，无需 LLM/网络）
+python scripts/smoke_retrieval.py "如何申请缓考"
+```
 
 ---
 
