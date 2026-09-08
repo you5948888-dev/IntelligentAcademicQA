@@ -37,6 +37,16 @@ class Span:
             return self.end_time - self.start_time
         return None
 
+    def set_attribute(self, key: str, value: Any) -> None:
+        """设置一个追踪属性（与文档示例保持一致）。"""
+
+        self.attributes[key] = value
+
+    def add_event(self, name: str, attributes: Dict[str, Any] = None) -> None:
+        """记录一个事件到当前跨度。"""
+
+        self.events.append({"name": name, "timestamp": time.time(), "attributes": attributes or {}})
+
     def to_dict(self) -> Dict[str, Any]:
         return {
             "trace_id": self.trace_id,
