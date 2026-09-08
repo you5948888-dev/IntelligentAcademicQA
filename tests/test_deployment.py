@@ -65,6 +65,17 @@ def test_metrics_endpoint():
     assert "retrieval_cache_hit_rate" in body
 
 
+def test_upload_rejects_oversized(monkeypatch):
+    """上传文件超过大小上限应被拒绝（413），不落盘超大文件。"""
+    # 将上限压到极小（约 1 字节），任意小内容即可触发，避免构造真实大文件。
+    monkeypatch.setenv("MAX_UPLOAD_SIZE_MB", "0.000001")
+    resp = client.post(
+        "/upload",
+        files={"files": ("release.txt", b"oversized-payload", "text/plain")},
+    )
+    assert resp.status_code == 413, resp.status_code
+
+
 def test_chat_stream_validation():
     """空问题被拒，说明核心问答入口已挂载并做输入校验。"""
     resp = client.post("/chat/stream", json={"query": "   ", "conversation_id": 1})

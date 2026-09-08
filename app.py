@@ -7,7 +7,7 @@
 - 溯源与运维：`/source/preview` 查看原文，`/system/cache/*` 查看或清空检索缓存。
 """
 
-import shutil
+import os
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -225,10 +225,33 @@ async def upload_documents(files: list[UploadFile] = File(...)):
             continue
 
         target_path = build_upload_path(upload.filename or "uploaded_file")
+        # 单文件大小上限（默认 50MB），防止超大文件耗尽磁盘/内存；可用环境变量覆盖（支持小数 MB）。
+        max_bytes = int(float(os.getenv("MAX_UPLOAD_SIZE_MB", "50")) * 1024 * 1024)
         try:
             # 先落盘，再交给 indexing.ingest_uploaded_files 解析和向量化。
+            # 分块写入并累计字节数，超出上限即中止并清理，避免落盘超大文件。
+            written = 0
+            too_large = False
             with target_path.open("wb") as buffer:
-                shutil.copyfileobj(upload.file, buffer)
+                while True:
+                    chunk = upload.file.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    written += len(chunk)
+                    if max_bytes > 0 and written > max_bytes:
+                        too_large = True
+                        break
+                    buffer.write(chunk)
+            # 先退出 with（关闭句柄）再清理与报错，避免 Windows 文件占用（WinError 32）。
+            if too_large:
+                target_path.unlink(missing_ok=True)
+                raise HTTPException(
+                    status_code=413,
+                    detail=f"文件 {upload.filename or '未知文件'} 超过大小限制（{max_bytes / (1024 * 1024):.1f}MB）",
+                )
+        except HTTPException:
+            # 大小超限由全局 HTTPException handler 转为 JSON 响应。
+            raise
         except Exception as exc:
             logger.exception("上传文件保存异常")
             return error_json(
