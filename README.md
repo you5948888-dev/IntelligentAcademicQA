@@ -63,6 +63,9 @@ python scripts/smoke_retrieval.py "如何申请缓考"
 
 # 端到端 RAG 流式自检（真实检索 + 完整流式协议校验，无需 LLM API）
 python scripts/smoke_rag_flow.py
+
+# 检索质量基准（多问题 top 命中报告；--fail 可在期望未命中时以退出码 1 结束）
+python scripts/benchmark_retrieval.py
 ```
 
 > **上传限制**：`/upload` 单文件默认 **50MB**，可用环境变量 `MAX_UPLOAD_SIZE_MB` 覆盖（支持小数），超限返回 413。
