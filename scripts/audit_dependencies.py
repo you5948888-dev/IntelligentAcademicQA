@@ -46,6 +46,7 @@ STDLIB = {
     "collections",
     "concurrent",
     "contextlib",
+    "contextvars",
     "copy",
     "csv",
     "dataclasses",
