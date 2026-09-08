@@ -143,12 +143,12 @@ class ContextCompressor:
         """计算内容与查询的相关性分数。"""
         score = 0.0
 
-        # 关键词匹配
+        # 关键词匹配：连续中文段会被切成长 Token，而查询往往是其中子串，
+        # 用「子串包含」而非「整段相等」判定，避免长文档与短查询因分词粒度不同而失配。
         query_words = set(re.findall(r"[\u4e00-\u9fff]{2,}", query))
-        content_words = set(re.findall(r"[\u4e00-\u9fff]{2,}", content))
 
         if query_words:
-            overlap = len(query_words & content_words)
+            overlap = sum(1 for word in query_words if word in content)
             score += overlap / len(query_words) * 0.5
 
         # 长度权重
@@ -208,6 +208,9 @@ class QueryRewriter:
 
     def _resolve_references(self, query: str, history: List[Dict]) -> str:
         """消解指代词。"""
+        if not history:
+            return query
+
         last_entities = []
         for msg in reversed(history[-4:]):
             content = msg.get("content", "")
