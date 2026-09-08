@@ -1,4 +1,4 @@
-﻿# 核心框架
+# 核心框架
 fastapi>=0.100.0
 uvicorn>=0.23.0
 python-multipart>=0.0.6
@@ -43,6 +43,9 @@ pyyaml>=6.0
 pytest>=8.0.0
 pytest-cov>=5.0.0
 pytest-asyncio>=0.23.0
+
+# 工程化（代码规范）
+ruff>=0.5.0
 
 # 工具
 httpx>=0.25.0

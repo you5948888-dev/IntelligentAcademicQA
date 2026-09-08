@@ -1,0 +1,60 @@
+# ============================================================
+# 项目构建 / 测试 / 代码质量配置
+# ============================================================
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+asyncio_mode = "auto"
+filterwarnings = [
+    "ignore::DeprecationWarning:passlib.*",
+]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+src = ["."]
+
+[tool.ruff.lint]
+# 选择的规则集：错误、代码风格、未使用变量/导入、引入非import用法
+select = [
+    "E",    # pycodestyle errors
+    "W",    # pycodestyle warnings
+    "F",    # pyflakes
+    "I",    # isort (import 排序)
+    "UP",   # pyupgrade (现代化语法)
+    "B",    # bugbear (常见陷阱)
+    "C4",   # 可简化的集合操作
+]
+ignore = [
+    "E501", # 行长度交由 formatter 处理
+    "B008", # FastAPI 常用 Depends/Query 等函数调用作默认值
+    "UP006", # 类型注解简化留待后续（保持向后兼容）
+    "UP035",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# 测试文件允许宽松一些
+"tests/**/*.py" = ["E501", "B018"]
+"scripts/**/*.py" = ["E501"]
+# 包初始化文件存在有意为之的导入顺序（避免循环依赖），isort 不参与重排
+"app/core/__init__.py" = ["I001"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+
+[tool.coverage.run]
+source = ["app"]
+omit = ["*/__pycache__/*", "*/.env*"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+
+[tool.setuptools.packages.find]
+include = ["app*", "retrieval*", "services*"]
