@@ -241,6 +241,22 @@ async def reindex_documents():
     return JSONResponse({"status": "success", "message": "知识库已重建", "stats": stats})
 
 
+@app.get("/health")
+async def health_check():
+    """健康检查端点，供 Docker/K8s 探针使用。
+
+    返回 200 + 运行状态；当依赖服务不可用时可通过扩展此处做更细的存活/就绪判断。
+    """
+
+    return JSONResponse(
+        {
+            "status": "ok",
+            "app": "Intelligent Academic Q&A System",
+            "uptime_heuristic": "running",
+        }
+    )
+
+
 @app.get("/system/cache/stats")
 async def cache_stats():
     """查看各层缓存命中率，答辩时可用于说明性能优化。"""

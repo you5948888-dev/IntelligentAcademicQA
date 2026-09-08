@@ -1,4 +1,4 @@
-﻿# Docker Compose 企业级配置
+# Docker Compose 企业级配置
 
 version: '3.8'
 
@@ -46,7 +46,6 @@ services:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./scripts/init.sql:/docker-entrypoint-initdb.d/init.sql
     environment:
       - POSTGRES_USER=postgres
       - POSTGRES_PASSWORD=postgres
