@@ -60,7 +60,13 @@ python scripts/audit_dependencies.py --fail
 
 # 真实检索健康自检（加载 BGE + Chroma，无需 LLM/网络）
 python scripts/smoke_retrieval.py "如何申请缓考"
+
+# 端到端 RAG 流式自检（真实检索 + 完整流式协议校验，无需 LLM API）
+python scripts/smoke_rag_flow.py
 ```
+
+> **上传限制**：`/upload` 单文件默认 **50MB**，可用环境变量 `MAX_UPLOAD_SIZE_MB` 覆盖（支持小数），超限返回 413。
+> **溯源去重**：检索结果的来源按「学院+专业+文件+页码」去重，多切块命中同一位置时前端只显示一次。
 
 ---
 
