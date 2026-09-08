@@ -385,13 +385,8 @@ def build_comparison_queries(
     comparison_queries: list[tuple[str, dict | None]] = []
     for major_keyword in mentioned_majors[:3]:
         normalized_major = MAJOR_KEYWORD_MAP.get(major_keyword, "")
-        major_query = normalize_query(
-            query.replace("有什么区别", "")
-            .replace("有何区别", "")
-            .replace("区别是什么", "")
-            .replace("对比", "")
-            .replace("比较", "")
-        )
+        # 固定化每专业的检索式：直接命中专业培养方案的固定措辞，
+        # 比保留原文里的“区别/比较”杂词对向量与 BM25 召回更稳。
         major_query = f"{major_keyword}专业培养方案毕业学分要求"
         comparison_queries.append(
             (
