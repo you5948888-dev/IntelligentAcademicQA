@@ -82,11 +82,26 @@ class RequestMetricsMiddleware:
         path = scope.get("path", "")
         method = scope.get("method", "")
 
+        # 业界标准安全响应头（跨 API 与页面统一注入）。
+        # 注意不含 Content-Security-Policy：模板页含内联 <style>/<script> 与外链 CDN，
+        # 全局 CSP 会破坏前端；如需启用请走 per-page nonce 方案。
+        security_headers = [
+            (b"x-content-type-options", b"nosniff"),
+            (b"x-frame-options", b"DENY"),
+            (b"referrer-policy", b"strict-origin-when-cross-origin"),
+            (b"permissions-policy", b"camera=(), microphone=(), geolocation=()"),
+            (b"cross-origin-opener-policy", b"same-origin"),
+            (b"cross-origin-resource-policy", b"same-origin"),
+            (b"x-permitted-cross-domain-policies", b"none"),
+        ]
+
         async def wrapped_send(message):
             nonlocal status
             if message["type"] == "http.response.start":
                 status = message["status"]
                 track_request(method, path, status, time.time() - start)
+                existing = {name.lower() for name, _ in message["headers"]}
+                message["headers"].extend(kv for kv in security_headers if kv[0] not in existing)
             await send(message)
 
         try:

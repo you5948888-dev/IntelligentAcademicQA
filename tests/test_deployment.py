@@ -43,6 +43,20 @@ def test_homepage():
     assert "text/html" in resp.headers["content-type"]
 
 
+def test_security_headers_injected():
+    """全局统一注入业界标准安全响应头（跨 API 与页面），缺失则违反防御基线。"""
+    resp = client.get("/health")
+    assert resp.status_code == 200
+    headers = {k.lower(): v for k, v in resp.headers.items()}
+    assert headers["x-content-type-options"] == "nosniff"
+    assert headers["x-frame-options"] == "DENY"
+    assert headers["referrer-policy"] == "strict-origin-when-cross-origin"
+    assert headers["cross-origin-opener-policy"] == "same-origin"
+    assert (
+        "x-content-security-policy" not in headers
+    )  # 全局 CSP 会破坏页面内联脚本，须走 per-page 方案
+
+
 def test_debug_page():
     resp = client.get("/debug")
     assert resp.status_code == 200
