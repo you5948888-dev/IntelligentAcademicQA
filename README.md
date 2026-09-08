@@ -71,6 +71,17 @@ python scripts/benchmark_retrieval.py
 > **上传限制**：`/upload` 单文件默认 **50MB**，可用环境变量 `MAX_UPLOAD_SIZE_MB` 覆盖（支持小数），超限返回 413。
 > **溯源去重**：检索结果的来源按「学院+专业+文件+页码」去重，多切块命中同一位置时前端只显示一次。
 
+### 6. 容器部署（可选）
+
+```bash
+docker build -t academic-qa .
+docker run -p 8089:8089 --env-file .env academic-qa
+```
+
+> 容器内以**非 root 用户（appuser）** 运行，降低提权/逃逸面。若以 `-v` 挂载宿主卷到
+> `/app/knowledge_base`、`/app/vectorstore` 等可写目录，请确保宿主席位对该卷可写，
+> 否则上传/入库会报权限错误。
+
 ---
 
 ## 📁 项目结构
