@@ -10,9 +10,6 @@ build-backend = "setuptools.build_meta"
 testpaths = ["tests"]
 addopts = "-ra"
 asyncio_mode = "auto"
-filterwarnings = [
-    "ignore::DeprecationWarning:passlib.*",
-]
 
 [tool.ruff]
 target-version = "py311"

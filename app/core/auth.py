@@ -10,19 +10,16 @@ import os
 from datetime import datetime, timedelta
 from typing import Any, Dict
 
+import bcrypt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError, jwt
-from passlib.context import CryptContext
 
 from ..core import get_config, get_logger
 from ..core.database import DatabaseFactory
 from ..models import User
 
 logger = get_logger(__name__)
-
-# 密码加密上下文
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 # HTTP Bearer认证
 security = HTTPBearer(auto_error=False)
@@ -66,7 +63,9 @@ class AuthService:
         Returns:
             加密后的密码
         """
-        return pwd_context.hash(password)
+        # 直接使用 bcrypt（passlib 已停止维护，且与 bcrypt>=5.0 存在兼容性故障，
+        # 直接调用可保证任意 bcrypt 版本下均可用）。生成的 $2b$ 哈希与历史数据兼容。
+        return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
 
     @staticmethod
     def verify_password(plain_password: str, hashed_password: str) -> bool:
@@ -79,7 +78,11 @@ class AuthService:
         Returns:
             是否匹配
         """
-        return pwd_context.verify(plain_password, hashed_password)
+        try:
+            return bcrypt.checkpw(plain_password.encode("utf-8"), hashed_password.encode("utf-8"))
+        except ValueError:
+            # 哈希格式非法（盐/编码错误）→ 视为不匹配，避免异常外泄。
+            return False
 
     @staticmethod
     def create_access_token(data: Dict[str, Any], expires_delta: timedelta | None = None) -> str:
