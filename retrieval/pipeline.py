@@ -12,8 +12,9 @@ from langchain_core.documents import Document
 from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import PromptTemplate
 
-from ..core import get_logger
-from ..core.simple_llm_factory import create_llm, get_llm_config
+from app.core import get_logger
+from app.core.simple_llm_factory import create_llm, get_llm_config
+
 from .constants import MAJOR_KEYWORD_MAP
 from .formatting import build_debug_payload, extract_sources, format_docs
 from .intent import (
