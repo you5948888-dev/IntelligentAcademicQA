@@ -98,6 +98,40 @@ scripts/               # 脚本
 
 ---
 
+## 🏗️ 架构与问答数据流
+
+### 关键模块职责
+
+| 模块 | 职责 |
+|------|------|
+| `app.py` | **部署入口**（`Dockerfile CMD python app.py`）：路由、上传、流式问答、全局指标与安全响应头 |
+| `app/core/` | 日志（含敏感信息脱敏 `SensitiveDataFilter`）、配置、数据库、JWT 认证 |
+| `app/retrieval/` | 检索核心：`intent.py`（意图识别→检索聚焦）、`query_expansion.py`（改写/Multi-Query/HyDE）、`advanced_retriever.py`（混合检索/BM25）、`formatting.py`（证据与来源格式化）、`constants.py`（专业/全校事务词表） |
+| `app/reflection/` | 回答反思、可解释规则评估（无需 LLM）、自动改进 |
+| `app/evaluation/` | RAGAS 风格指标（上下文相关/忠实度/答案相关/正确性） |
+| `app/agents/` `app/tools/` | 多智能体 Function Calling 与工具注册路由 |
+| `app/knowledge_graph/` | 知识图谱自动构建（Neo4j） |
+| `app/memory/` | 会话记忆与用户画像 |
+| `scripts/` | 依赖审计、检索自检、端到端流式自检、检索质量基准 |
+
+### 一次问答的数据流（`/chat/stream`）
+
+```
+用户提问 → 意图识别(classify_intent → 检索聚焦 focus)
+        → 查询增强(rephrase / Multi-Query / HyDE；LLM 故障时规则降级，检索不中断)
+        → retrieve_documents 混合检索
+             ├─ 按专业/全校限定 (extract_major_filter + 事务词表)
+             ├─ 向量 top-k 与 BM25 融合，来源去重(学院+专业+文件+页码)
+             └─ 5 层检索缓存命中优先(rewrite/intent/multi_query/hyde/hybrid result)
+        → 组装证据 + 生成正文(LLM) / 无 LLM 时规则兜底
+        → 流式输出四段协议: DEBUG 段 → 结构化来源 JSON → 可读来源 → 正文
+        → 经 rag_eval_cache 评估复用缓存
+```
+
+> 检索结果数量与缓存命中率经 `/metrics` 暴露（`retrieval_cache_*` 系列），可接入 Prometheus/Grafana。
+
+---
+
 ## 🔧 配置说明
 
 ### 环境变量（.env）
