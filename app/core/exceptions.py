@@ -306,9 +306,10 @@ class ExceptionFactory:
         if isinstance(exception, BaseException):
             return exception
 
+        # 对未知异常不向用户透传内部细节，避免泄露路径/报错信息；详情由调用方记日志。
         return BaseException(
-            message=message or f"系统内部错误: {str(exception)}",
+            message=message or "系统内部错误",
             code=ErrorCode.UNKNOWN_ERROR,
             status_code=500,
-            detail=str(exception),
+            detail="系统内部错误",
         )

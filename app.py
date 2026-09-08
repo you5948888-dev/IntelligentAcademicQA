@@ -129,9 +129,10 @@ async def http_exception_handler(_: Request, exc: HTTPException):
 
 
 @app.exception_handler(Exception)
-async def unhandled_exception_handler(_: Request, exc: Exception):
-    logger.exception("未捕获异常")
-    return error_json(f"服务器内部错误：{exc}", status_code=500, detail=str(exc))
+async def unhandled_exception_handler(request: Request, exc: Exception):
+    # 未处理异常：详情只进日志（已脱敏），响应返回通用提示，避免泄露内部路径/报错。
+    logger.exception("未捕获异常: %s %s", request.method, request.url.path)
+    return error_json("服务器内部错误，请稍后重试或联系管理员", status_code=500)
 
 
 class RetrievalOptions(BaseModel):
@@ -218,9 +219,9 @@ async def source_preview(payload: SourcePreviewRequest):
         return JSONResponse(
             load_source_preview_payload(payload.file_path, payload.page, payload.source_file)
         )
-    except Exception as exc:
+    except Exception:
         logger.exception("原文预览加载异常")
-        return error_json(f"原文预览加载失败：{exc}", status_code=500, detail=str(exc))
+        return error_json("原文预览加载失败，文件不存在或格式不支持", status_code=500)
 
 
 @app.post("/upload")
@@ -269,12 +270,11 @@ async def upload_documents(files: list[UploadFile] = File(...)):
         except HTTPException:
             # 大小超限由全局 HTTPException handler 转为 JSON 响应。
             raise
-        except Exception as exc:
+        except Exception:
             logger.exception("上传文件保存异常")
             return error_json(
-                f"文件保存失败：{upload.filename or '未知文件'}，{exc}",
+                f"文件保存失败：{upload.filename or '未知文件'}",
                 status_code=500,
-                detail=str(exc),
                 unsupported_files=unsupported_files,
             )
         saved_paths.append(target_path)
@@ -285,16 +285,15 @@ async def upload_documents(files: list[UploadFile] = File(...)):
     try:
         # 第二层处理：解析文档、清洗、切块、追加到 Chroma 向量库。
         stats = ingest_uploaded_files(saved_paths)
-    except Exception as exc:
+    except Exception:
         logger.exception("上传文件入库处理异常")
         doc_files = [path.name for path in saved_paths if path.suffix.lower() == ".doc"]
-        message = f"文件已保存，但入库失败：{exc}"
+        message = "文件已保存，但入库失败，请检查文件格式后重试"
         if doc_files:
             message += f"。检测到旧版 .doc 文件（{', '.join(doc_files)}），如果仍失败，请另存为 .docx 或 PDF 后重新上传。"
         return error_json(
             message,
             status_code=500,
-            detail=str(exc),
             saved_files=[path.name for path in saved_paths],
             unsupported_files=unsupported_files,
         )
@@ -318,9 +317,9 @@ async def reindex_documents():
     try:
         # 全量重建会删除旧 vectorstore，再扫描 knowledge_base 重新入库。
         stats = rebuild_vectorstore()
-    except Exception as exc:
+    except Exception:
         logger.exception("知识库重建异常")
-        return error_json(f"知识库重建失败：{exc}", status_code=500, detail=str(exc))
+        return error_json("知识库重建失败，请查看服务日志定位原因", status_code=500)
 
     reset_retrieval_caches()
     return JSONResponse({"status": "success", "message": "知识库已重建", "stats": stats})
