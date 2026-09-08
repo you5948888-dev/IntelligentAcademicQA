@@ -15,10 +15,10 @@ def format_docs(documents: list[Document]) -> str:
     """构造最终提示词中的证据上下文。"""
 
     blocks = []
-    for index, document in enumerate(documents, start=1):
+    for index, document in enumerate(
+        (d for d in documents if len(d.page_content.strip()) >= 20), start=1
+    ):
         content = document.page_content.strip()
-        if len(content) < 20:
-            continue
 
         # 这些元数据来自 indexing.enrich_documents，是回答后可追溯到原文的关键。
         college = document.metadata.get("college", "未知学院")

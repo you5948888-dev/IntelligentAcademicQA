@@ -93,7 +93,13 @@ def find_mentioned_majors(query: str) -> list[str]:
     for keyword in sorted(MAJOR_KEYWORD_MAP.keys(), key=len, reverse=True):
         if keyword in query and keyword not in matched:
             matched.append(keyword)
-    return matched
+    # 去掉被更长的已命中关键词覆盖的词（如“计算机”被子串“计算机科学与技术”覆盖），
+    # 避免对比题把同一专业的不同写法当成两个独立专业召回。
+    longest_only = []
+    for keyword in matched:
+        if not any(keyword in other and keyword != other for other in matched):
+            longest_only.append(keyword)
+    return longest_only
 
 
 def classify_intent(query: str) -> dict[str, Any]:
