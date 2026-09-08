@@ -302,15 +302,39 @@ async def health_check():
     )
 
 
+def generate_cache_metrics(cache_stats: dict) -> str:
+    """把各层检索缓存统计以 Prometheus 文本格式输出，拼接到 /metrics。"""
+
+    lines = [
+        "# HELP retrieval_cache_hits_total 检索缓存内存/磁盘命中总数。",
+        "# TYPE retrieval_cache_hits_total counter",
+        "# HELP retrieval_cache_misses_total 检索缓存未命中总数。",
+        "# TYPE retrieval_cache_misses_total counter",
+        "# HELP retrieval_cache_disk_hits_total 检索缓存磁盘命中总数。",
+        "# TYPE retrieval_cache_disk_hits_total counter",
+        "# HELP retrieval_cache_hit_rate 检索缓存命中率。",
+        "# TYPE retrieval_cache_hit_rate gauge",
+    ]
+    for layer, stats in cache_stats.items():
+        lines.append(f'retrieval_cache_hits_total{{layer="{layer}"}} {stats.get("hits", 0)}')
+        lines.append(f'retrieval_cache_misses_total{{layer="{layer}"}} {stats.get("misses", 0)}')
+        lines.append(f'retrieval_cache_disk_hits_total{{layer="{layer}"}} {stats.get("disk_hits", 0)}')
+        lines.append(f'retrieval_cache_hit_rate{{layer="{layer}"}} {stats.get("hit_rate", 0.0)}')
+        lines.append(f'retrieval_cache_items{{layer="{layer}"}} {stats.get("memory_items", 0)}')
+    return "\n".join(lines) + "\n"
+
+
 @app.get("/metrics")
 async def metrics():
     """Prometheus 指标端点（文本格式），供 prometheus 抓取。
 
-    复用 app/monitoring/prometheus.py 定义的请求/LLM/检索/工具等指标。
+    包含 app/monitoring/prometheus.py 的请求/LLM/检索/工具指标，
+    以及本入口各层检索缓存的命中率统计。
     """
 
+    body = get_metrics() + b"\n" + generate_cache_metrics(get_retrieval_cache_stats()).encode("utf-8")
     return Response(
-        content=get_metrics(),
+        content=body,
         media_type=get_metrics_content_type(),
     )
 

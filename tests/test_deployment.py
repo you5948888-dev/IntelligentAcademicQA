@@ -61,6 +61,8 @@ def test_metrics_endpoint():
     assert "text/plain" in resp.headers["content-type"]
     body = resp.text
     assert "# HELP" in body  # Prometheus 文本格式
+    assert "retrieval_cache_hits_total" in body  # 检索缓存指标已并入
+    assert "retrieval_cache_hit_rate" in body
 
 
 def test_chat_stream_validation():
