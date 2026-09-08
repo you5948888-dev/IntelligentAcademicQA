@@ -176,5 +176,27 @@ class TestContextCompressor:
         assert len(unique) == 1
 
 
+def test_extract_sources_deduplicates_same_location():
+    """溯源提取对同一定位键（学院+专业+文件+页码）去重。"""
+    from langchain_core.documents import Document
+
+    from retrieval.formatting import extract_sources
+
+    base = {"college": "计算机学院", "major": "软件工程", "source_file": "学分.md", "page": 3}
+    docs = [
+        Document(page_content="第一块内容", metadata=dict(base)),
+        Document(page_content="第二块内容", metadata=dict(base)),
+        Document(page_content="第三块内容", metadata=dict(base, page=4)),
+    ]
+
+    sources = extract_sources(docs)
+
+    # 前两条同定位键只保留一条，第三条不同页保留 → 共 2 条。
+    assert len(sources) == 2
+    pages = {s["page"] for s in sources}
+    assert pages == {"3", "4"}
+    assert sources[0]["snippet"].startswith("第一块内容")
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

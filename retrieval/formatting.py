@@ -43,20 +43,36 @@ def format_docs(documents: list[Document]) -> str:
 
 
 def extract_sources(documents: list[Document]) -> list[dict[str, Any]]:
-    """提取前端“查看来源/原文预览”需要的结构化来源信息。"""
+    """提取前端“查看来源/原文预览”需要的结构化来源信息。
 
-    return [
-        {
-            "college": document.metadata.get("college", ""),
-            "major": document.metadata.get("major", ""),
-            "source_file": document.metadata.get("source_file", ""),
-            "file_path": document.metadata.get("file_path", ""),
-            "page": document.metadata.get("page", document.metadata.get("page_number", "")),
-            "doc_type": document.metadata.get("doc_type", "text"),
-            "snippet": document.page_content[:160].replace("\n", " "),
-        }
-        for document in documents
-    ]
+    同一知识块若切出多个 chunk 进入 top-k，其 (college, major, source_file, page) 会重复，
+    导致溯源列表出现同源噪音。这里按定位键去重、保留首个命中，让“查看来源”更聚焦。
+    """
+
+    seen: set[tuple[str, str, str, str, str]] = set()
+    sources: list[dict[str, Any]] = []
+    for document in documents:
+        college = document.metadata.get("college", "")
+        major = document.metadata.get("major", "")
+        source_file = document.metadata.get("source_file", "")
+        page = str(document.metadata.get("page", document.metadata.get("page_number", "")))
+        doc_type = document.metadata.get("doc_type", "text")
+        key = (college, major, source_file, page, doc_type)
+        if key in seen:
+            continue
+        seen.add(key)
+        sources.append(
+            {
+                "college": college,
+                "major": major,
+                "source_file": source_file,
+                "file_path": document.metadata.get("file_path", ""),
+                "page": page,
+                "doc_type": doc_type,
+                "snippet": document.page_content[:160].replace("\n", " "),
+            }
+        )
+    return sources
 
 
 def build_source_summary(documents: list[Document]) -> str:
