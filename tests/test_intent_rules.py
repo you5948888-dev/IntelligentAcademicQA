@@ -5,6 +5,7 @@ import pytest
 from retrieval.intent import (
     apply_program_scope_filter,
     classify_intent,
+    extract_json_block,
     find_mentioned_majors,
     format_history,
     merge_where_filters,
@@ -127,3 +128,18 @@ def test_classify_intent_mentioned_major():
     """规则分类应回填命中的专业名。"""
     info = classify_intent("人工智能专业的培养方案")
     assert info["mentioned_majors"] == ["人工智能"]
+
+
+def test_extract_json_block():
+    """从 LLM 输出中提取 JSON，即使带解释文字也能解析；非法输入返回 None。"""
+    # 纯 JSON 直接解析。
+    assert extract_json_block('{"intent": "policy_lookup"}') == {"intent": "policy_lookup"}
+    # 带前后解释文字：取第一个花括号区块。
+    assert extract_json_block('以下是我的判断：\n{"intent": "comparison"}，请查收') == {
+        "intent": "comparison"
+    }
+    # 多行/换行 JSON。
+    assert extract_json_block('{"a": 1,\n"b": 2}') == {"a": 1, "b": 2}
+    # 非法 JSON / 无花括号 → None。
+    assert extract_json_block("不是 JSON") is None
+    assert extract_json_block("{未闭合") is None
