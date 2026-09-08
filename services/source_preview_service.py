@@ -34,14 +34,20 @@ def load_source_preview(path: Path, page: int | None) -> str:
         return "该文件暂无可读取内容。"
 
     if page is not None:
-        same_page = [doc.page_content for doc in documents if int(doc.metadata.get("page", 0) or 0) == int(page)]
+        same_page = [
+            doc.page_content
+            for doc in documents
+            if int(doc.metadata.get("page", 0) or 0) == int(page)
+        ]
         if same_page:
             return "\n".join(same_page)[:6000]
 
     return "\n".join(doc.page_content for doc in documents[:6])[:6000]
 
 
-def load_source_preview_payload(file_path: str, page: int | None, source_file: str | None = None) -> dict:
+def load_source_preview_payload(
+    file_path: str, page: int | None, source_file: str | None = None
+) -> dict:
     safe_path = ensure_safe_source_path(file_path)
     content = load_source_preview(safe_path, page)
     return {

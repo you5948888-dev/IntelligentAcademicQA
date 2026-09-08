@@ -1,4 +1,4 @@
-﻿"""Prometheus监控模块。
+"""Prometheus监控模块。
 
 提供系统监控指标：
 - 请求计数
@@ -8,10 +8,9 @@
 """
 
 import time
-from typing import Dict, Any
 from functools import wraps
 
-from prometheus_client import Counter, Histogram, Gauge, Info, generate_latest, CONTENT_TYPE_LATEST
+from prometheus_client import CONTENT_TYPE_LATEST, Counter, Gauge, Histogram, generate_latest
 
 from ..core import get_logger
 
@@ -21,94 +20,64 @@ logger = get_logger(__name__)
 
 # 请求指标
 REQUEST_COUNT = Counter(
-    'http_requests_total',
-    'Total HTTP requests',
-    ['method', 'endpoint', 'status']
+    "http_requests_total", "Total HTTP requests", ["method", "endpoint", "status"]
 )
 
 REQUEST_LATENCY = Histogram(
-    'http_request_duration_seconds',
-    'HTTP request latency',
-    ['method', 'endpoint'],
-    buckets=[0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0]
+    "http_request_duration_seconds",
+    "HTTP request latency",
+    ["method", "endpoint"],
+    buckets=[0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0],
 )
 
 # RAG指标
-RAG_QUERY_COUNT = Counter(
-    'rag_query_total',
-    'Total RAG queries',
-    ['mode']
-)
+RAG_QUERY_COUNT = Counter("rag_query_total", "Total RAG queries", ["mode"])
 
 RAG_LATENCY = Histogram(
-    'rag_query_duration_seconds',
-    'RAG query latency',
-    ['mode'],
-    buckets=[0.5, 1.0, 2.0, 3.0, 5.0, 10.0, 20.0]
+    "rag_query_duration_seconds",
+    "RAG query latency",
+    ["mode"],
+    buckets=[0.5, 1.0, 2.0, 3.0, 5.0, 10.0, 20.0],
 )
 
 RETRIEVAL_DOC_COUNT = Histogram(
-    'rag_retrieval_doc_count',
-    'Number of documents retrieved',
-    buckets=[1, 2, 3, 5, 8, 10, 15, 20]
+    "rag_retrieval_doc_count", "Number of documents retrieved", buckets=[1, 2, 3, 5, 8, 10, 15, 20]
 )
 
 # LLM指标
-LLM_CALL_COUNT = Counter(
-    'llm_call_total',
-    'Total LLM calls',
-    ['model', 'function']
-)
+LLM_CALL_COUNT = Counter("llm_call_total", "Total LLM calls", ["model", "function"])
 
 LLM_LATENCY = Histogram(
-    'llm_call_duration_seconds',
-    'LLM call latency',
-    ['model', 'function'],
-    buckets=[0.5, 1.0, 2.0, 5.0, 10.0, 30.0]
+    "llm_call_duration_seconds",
+    "LLM call latency",
+    ["model", "function"],
+    buckets=[0.5, 1.0, 2.0, 5.0, 10.0, 30.0],
 )
 
 # 工具调用指标
-TOOL_CALL_COUNT = Counter(
-    'tool_call_total',
-    'Total tool calls',
-    ['tool_name', 'status']
-)
+TOOL_CALL_COUNT = Counter("tool_call_total", "Total tool calls", ["tool_name", "status"])
 
 TOOL_LATENCY = Histogram(
-    'tool_call_duration_seconds',
-    'Tool call latency',
-    ['tool_name'],
-    buckets=[0.1, 0.25, 0.5, 1.0, 2.0, 5.0]
+    "tool_call_duration_seconds",
+    "Tool call latency",
+    ["tool_name"],
+    buckets=[0.1, 0.25, 0.5, 1.0, 2.0, 5.0],
 )
 
 # 智能体指标
-AGENT_CALL_COUNT = Counter(
-    'agent_call_total',
-    'Total agent calls',
-    ['agent_type', 'mode']
-)
+AGENT_CALL_COUNT = Counter("agent_call_total", "Total agent calls", ["agent_type", "mode"])
 
 # 缓存指标
-CACHE_HIT_COUNT = Counter(
-    'cache_hit_total',
-    'Cache hits',
-    ['cache_type']
-)
+CACHE_HIT_COUNT = Counter("cache_hit_total", "Cache hits", ["cache_type"])
 
-CACHE_MISS_COUNT = Counter(
-    'cache_miss_total',
-    'Cache misses',
-    ['cache_type']
-)
+CACHE_MISS_COUNT = Counter("cache_miss_total", "Cache misses", ["cache_type"])
 
 # 系统指标
-ACTIVE_CONNECTIONS = Gauge(
-    'active_connections',
-    'Number of active connections'
-)
+ACTIVE_CONNECTIONS = Gauge("active_connections", "Number of active connections")
 
 
 # ========== 辅助函数 ==========
+
 
 def track_request(method: str, endpoint: str, status: int, duration: float):
     """记录请求指标。"""
@@ -163,63 +132,70 @@ def get_metrics_content_type() -> str:
 
 # ========== 装饰器 ==========
 
+
 def monitor_request(endpoint: str):
     """请求监控装饰器。"""
+
     def decorator(func):
         @wraps(func)
         async def wrapper(*args, **kwargs):
             start_time = time.time()
             status = 200
-            
+
             try:
                 result = await func(*args, **kwargs)
                 return result
-            except Exception as e:
+            except Exception:
                 status = 500
                 raise
             finally:
                 duration = time.time() - start_time
                 track_request("POST", endpoint, status, duration)
-        
+
         return wrapper
+
     return decorator
 
 
 def monitor_llm(model: str, function: str):
     """LLM监控装饰器。"""
+
     def decorator(func):
         @wraps(func)
         def wrapper(*args, **kwargs):
             start_time = time.time()
-            
+
             try:
                 result = func(*args, **kwargs)
                 return result
             finally:
                 duration = time.time() - start_time
                 track_llm_call(model, function, duration)
-        
+
         return wrapper
+
     return decorator
 
 
 def monitor_tool(tool_name: str):
     """工具监控装饰器。"""
+
     def decorator(func):
         @wraps(func)
         def wrapper(*args, **kwargs):
             start_time = time.time()
             status = "success"
-            
+
             try:
                 result = func(*args, **kwargs)
                 return result
-            except Exception as e:
+            except Exception:
                 status = "error"
                 raise
             finally:
                 duration = time.time() - start_time
                 track_tool_call(tool_name, status, duration)
-        
+
         return wrapper
+
     return decorator

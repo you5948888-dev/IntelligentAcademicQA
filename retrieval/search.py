@@ -18,6 +18,7 @@ from langchain_core.documents import Document
 from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
 from indexing import get_embedding_model
+
 from .cache_manager import (
     HYBRID_RESULT_CACHE,
     build_cache_key,
@@ -51,12 +52,14 @@ def get_vectorstore() -> Chroma:
         collection_name="academic_qa",
     )
 
+
 def reset_retrieval_caches() -> None:
     """清空向量库连接、BM25 文档缓存和多层检索缓存。"""
 
     get_vectorstore.cache_clear()
     load_all_documents_for_bm25.cache_clear()
     clear_all_layered_caches()
+
 
 def tokenize_for_bm25(text: str) -> list[str]:
     """中文 BM25 分词：保留粗粒度词、连续中文 bigram 和单字，提高关键词召回。"""
@@ -68,10 +71,11 @@ def tokenize_for_bm25(text: str) -> list[str]:
     chinese_runs = re.findall(r"[\u4e00-\u9fff]{2,}", normalized)
     bigrams: list[str] = []
     for run in chinese_runs:
-        bigrams.extend(run[index:index + 2] for index in range(len(run) - 1))
+        bigrams.extend(run[index : index + 2] for index in range(len(run) - 1))
 
     singles = re.findall(r"[\u4e00-\u9fff]", normalized)
     return coarse_tokens + bigrams + singles
+
 
 def fetch_documents(
     vectorstore: Chroma,
@@ -91,6 +95,7 @@ def fetch_documents(
         kwargs["filter"] = where_filter
 
     return vectorstore.search(search_text, search_type=effective_type, **kwargs)
+
 
 def fetch_documents_with_scores(
     vectorstore: Chroma,
@@ -113,6 +118,7 @@ def fetch_documents_with_scores(
         fallback_docs = fetch_documents(vectorstore, search_text, where_filter, "similarity", k)
         return [(document, float(index + 1)) for index, document in enumerate(fallback_docs)]
 
+
 def document_signature(document: Document) -> str:
     """生成片段签名，用于多路召回后去重。"""
 
@@ -123,6 +129,7 @@ def document_signature(document: Document) -> str:
             document.page_content[:180],
         ]
     )
+
 
 def deduplicate_documents(documents: list[Document]) -> list[Document]:
     """按来源文件、页码和前 180 字去重，避免同一证据重复进入 prompt。"""
@@ -139,32 +146,44 @@ def deduplicate_documents(documents: list[Document]) -> list[Document]:
 
     return unique_docs
 
+
 @lru_cache(maxsize=1)
-def load_all_documents_for_bm25() -> tuple[list[Document], list[list[str]], dict[str, float], float]:
+def load_all_documents_for_bm25() -> tuple[
+    list[Document], list[list[str]], dict[str, float], float
+]:
     """把 Chroma 中的全部片段加载出来，预计算 BM25 需要的 tokens、idf 和平均长度。"""
 
     vectorstore = get_vectorstore()
     payload = vectorstore.get(include=["documents", "metadatas"])
     documents: list[Document] = []
 
-    for content, metadata in zip(payload.get("documents", []), payload.get("metadatas", [])):
+    for content, metadata in zip(
+        payload.get("documents", []), payload.get("metadatas", []), strict=False
+    ):
         documents.append(Document(page_content=content, metadata=metadata or {}))
 
     tokenized_docs = [tokenize_for_bm25(document.page_content) for document in documents]
     document_count = len(tokenized_docs)
-    avgdl = sum(len(tokens) for tokens in tokenized_docs) / document_count if document_count else 1.0
+    avgdl = (
+        sum(len(tokens) for tokens in tokenized_docs) / document_count if document_count else 1.0
+    )
 
     df: dict[str, int] = {}
     for tokens in tokenized_docs:
         for token in set(tokens):
             df[token] = df.get(token, 0) + 1
 
-    idf = {
-        token: math.log(1 + (document_count - freq + 0.5) / (freq + 0.5))
-        for token, freq in df.items()
-    } if document_count else {}
+    idf = (
+        {
+            token: math.log(1 + (document_count - freq + 0.5) / (freq + 0.5))
+            for token, freq in df.items()
+        }
+        if document_count
+        else {}
+    )
 
     return documents, tokenized_docs, idf, avgdl
+
 
 def match_scope_filter(metadata: dict[str, Any], where_filter: dict | None) -> bool:
     """让 BM25 检索也遵守与 Chroma 相同的 metadata filter。"""
@@ -174,11 +193,15 @@ def match_scope_filter(metadata: dict[str, Any], where_filter: dict | None) -> b
 
     if "$and" in where_filter:
         clauses = where_filter.get("$and") or []
-        return all(match_scope_filter(metadata, clause) for clause in clauses if isinstance(clause, dict))
+        return all(
+            match_scope_filter(metadata, clause) for clause in clauses if isinstance(clause, dict)
+        )
 
     if "$or" in where_filter:
         clauses = where_filter.get("$or") or []
-        return any(match_scope_filter(metadata, clause) for clause in clauses if isinstance(clause, dict))
+        return any(
+            match_scope_filter(metadata, clause) for clause in clauses if isinstance(clause, dict)
+        )
 
     for key, condition in where_filter.items():
         if isinstance(condition, dict):
@@ -191,6 +214,7 @@ def match_scope_filter(metadata: dict[str, Any], where_filter: dict | None) -> b
         elif metadata.get(key) != condition:
             return False
     return True
+
 
 def bm25_search(query: str, where_filter: dict | None, top_k: int) -> list[tuple[Document, float]]:
     """BM25 关键词检索，主要补足专业名、学分、页码等精确词命中场景。"""
@@ -205,7 +229,7 @@ def bm25_search(query: str, where_filter: dict | None, top_k: int) -> list[tuple
     # k1 控制词频饱和度，b 控制文档长度归一化；这里用 BM25 常见默认值。
     scored: list[tuple[Document, float]] = []
 
-    for document, doc_tokens in zip(documents, tokenized_docs):
+    for document, doc_tokens in zip(documents, tokenized_docs, strict=False):
         if not match_scope_filter(document.metadata, where_filter):
             continue
 
@@ -231,6 +255,7 @@ def bm25_search(query: str, where_filter: dict | None, top_k: int) -> list[tuple
     scored.sort(key=lambda item: item[1], reverse=True)
     return scored[:top_k]
 
+
 def detect_query_hints(query: str) -> dict[str, Any]:
     """从问题中提取提示信号，供后续表格加权、目录加权和对比召回使用。"""
 
@@ -244,13 +269,18 @@ def detect_query_hints(query: str) -> dict[str, Any]:
         "is_uploaded": any(keyword in query for keyword in UPLOAD_KEYWORDS),
         "is_comparison": any(keyword in query for keyword in COMPARISON_KEYWORDS),
         "is_curriculum": any(keyword in query for keyword in COURSE_KEYWORDS),
-        "needs_table_bias": any(keyword in query for keyword in ["学分", "学时", "占比", "模块", "课程", "毕业要求"]),
+        "needs_table_bias": any(
+            keyword in query for keyword in ["学分", "学时", "占比", "模块", "课程", "毕业要求"]
+        ),
         "asks_page": asks_page,
         "asks_location": asks_location,
         "needs_toc_bias": asks_page or asks_location,
     }
 
-def metadata_boost(document: Document, intent_info: dict[str, Any], query_hints: dict[str, Any]) -> tuple[float, list[str]]:
+
+def metadata_boost(
+    document: Document, intent_info: dict[str, Any], query_hints: dict[str, Any]
+) -> tuple[float, list[str]]:
     """根据元数据给候选片段加分，例如命中专业、全校手册或用户上传范围。"""
 
     score = 0.0
@@ -273,8 +303,12 @@ def metadata_boost(document: Document, intent_info: dict[str, Any], query_hints:
         score += 0.12
         reasons.append("命中专业方案域")
 
-    mentioned_majors = intent_info.get("mentioned_majors") or query_hints.get("mentioned_majors") or []
-    matched_major_count = sum(1 for mentioned_major in mentioned_majors if mentioned_major and mentioned_major in major)
+    mentioned_majors = (
+        intent_info.get("mentioned_majors") or query_hints.get("mentioned_majors") or []
+    )
+    matched_major_count = sum(
+        1 for mentioned_major in mentioned_majors if mentioned_major and mentioned_major in major
+    )
     if matched_major_count > 0:
         score += 0.18 * min(matched_major_count, 2)
         reasons.append("命中专业元数据")
@@ -289,7 +323,10 @@ def metadata_boost(document: Document, intent_info: dict[str, Any], query_hints:
 
     return score, reasons
 
-def field_boost(query: str, document: Document, query_hints: dict[str, Any]) -> tuple[float, list[str]]:
+
+def field_boost(
+    query: str, document: Document, query_hints: dict[str, Any]
+) -> tuple[float, list[str]]:
     """根据正文、文件名、页码和表格类型加分，提升答辩中常问的学分/目录类命中率。"""
 
     score = 0.0
@@ -310,7 +347,11 @@ def field_boost(query: str, document: Document, query_hints: dict[str, Any]) -> 
     if query_hints["needs_table_bias"] and doc_type == "table":
         score += 0.12
         reasons.append("表格字段加权")
-    if any(token in content[:120] for token in ["培养方案", "学生手册", "毕业要求", "课程设置"] if token in query):
+    if any(
+        token in content[:120]
+        for token in ["培养方案", "学生手册", "毕业要求", "课程设置"]
+        if token in query
+    ):
         score += 0.08
         reasons.append("标题区域关键词命中")
     if any(token in source_file for token in ["学生手册"] if token in query):
@@ -322,13 +363,20 @@ def field_boost(query: str, document: Document, query_hints: dict[str, Any]) -> 
     if query_hints["needs_toc_bias"] and page and page <= 6:
         score += 0.08
         reasons.append("前置页优先")
-    if query_hints["needs_toc_bias"] and any(keyword in content for keyword in ["奖学金", "助学金", "评定办法", "奖助"] if keyword in query):
+    if query_hints["needs_toc_bias"] and any(
+        keyword in content
+        for keyword in ["奖学金", "助学金", "评定办法", "奖助"]
+        if keyword in query
+    ):
         score += 0.06
         reasons.append("制度关键词命中")
 
     return score, reasons
 
-def build_comparison_queries(query: str, mentioned_majors: list[str]) -> list[tuple[str, dict | None]]:
+
+def build_comparison_queries(
+    query: str, mentioned_majors: list[str]
+) -> list[tuple[str, dict | None]]:
     """多专业对比时拆成“每个专业单独查一次 + 原问题综合查一次”。"""
 
     if len(mentioned_majors) < 2:
@@ -338,8 +386,7 @@ def build_comparison_queries(query: str, mentioned_majors: list[str]) -> list[tu
     for major_keyword in mentioned_majors[:3]:
         normalized_major = MAJOR_KEYWORD_MAP.get(major_keyword, "")
         major_query = normalize_query(
-            query
-            .replace("有什么区别", "")
+            query.replace("有什么区别", "")
             .replace("有何区别", "")
             .replace("区别是什么", "")
             .replace("对比", "")
@@ -355,6 +402,7 @@ def build_comparison_queries(query: str, mentioned_majors: list[str]) -> list[tu
 
     comparison_queries.append((query, apply_program_scope_filter(query, None)))
     return comparison_queries
+
 
 def balanced_comparison_selection(
     reranked_docs: list[Document],
@@ -391,6 +439,7 @@ def balanced_comparison_selection(
 
     return selected[:top_k]
 
+
 def lexical_overlap_score(query: str, content: str) -> float:
     """简单词面重合度，作为混合评分和 reranker 缺失时的兜底排序依据。"""
 
@@ -398,6 +447,7 @@ def lexical_overlap_score(query: str, content: str) -> float:
     if not tokens:
         return 0.0
     return sum(1 for token in tokens if token in content) / len(tokens)
+
 
 def serialize_hybrid_hit(hit: dict[str, Any]) -> dict[str, Any]:
     """把 Document 候选转成可 JSON 缓存的数据。"""
@@ -418,6 +468,7 @@ def serialize_hybrid_hit(hit: dict[str, Any]) -> dict[str, Any]:
         "final_score": hit.get("final_score"),
     }
 
+
 def deserialize_hybrid_hit(payload: dict[str, Any]) -> dict[str, Any]:
     """从缓存 JSON 还原 Document 候选。"""
 
@@ -437,6 +488,7 @@ def deserialize_hybrid_hit(payload: dict[str, Any]) -> dict[str, Any]:
         "score_breakdown": payload.get("score_breakdown", []),
         "final_score": payload.get("final_score"),
     }
+
 
 def advanced_hybrid_search(
     vectorstore: Chroma,
@@ -468,7 +520,9 @@ def advanced_hybrid_search(
 
     query_hints = detect_query_hints(query)
     # 先分别召回两批候选：语义相似的向量候选、关键词精确命中的 BM25 候选。
-    vector_results = fetch_documents_with_scores(vectorstore, query, where_filter, max(8, top_k * 3))
+    vector_results = fetch_documents_with_scores(
+        vectorstore, query, where_filter, max(8, top_k * 3)
+    )
     bm25_results = bm25_search(query, where_filter, max(8, top_k * 3))
 
     score_map: dict[str, dict[str, Any]] = {}
@@ -537,6 +591,7 @@ def advanced_hybrid_search(
     HYBRID_RESULT_CACHE.set(cache_key, [serialize_hybrid_hit(item) for item in final_hits])
     return final_hits
 
+
 @lru_cache(maxsize=1)
 def get_reranker():
     """加载本地 BGE reranker 模型，对候选证据做二次排序。"""
@@ -551,7 +606,10 @@ def get_reranker():
     model.eval()
     return tokenizer, model, device
 
-def rerank_documents(query: str, documents: list[Document], top_n: int, enable_rerank: bool) -> list[Document]:
+
+def rerank_documents(
+    query: str, documents: list[Document], top_n: int, enable_rerank: bool
+) -> list[Document]:
     """候选证据重排；开启 rerank 且模型存在时使用深度模型，否则使用词面重合度兜底。"""
 
     if not documents:
@@ -572,9 +630,13 @@ def rerank_documents(query: str, documents: list[Document], top_n: int, enable_r
                     max_length=512,
                 ).to(device)
                 logits = model(**batch).logits.view(-1).float().cpu().tolist()
-            scored = sorted(zip(logits, documents), key=lambda item: item[0], reverse=True)
+            scored = sorted(
+                zip(logits, documents, strict=False), key=lambda item: item[0], reverse=True
+            )
             return [document for _, document in scored[:top_n]]
 
     # 没有 reranker 模型或用户关闭 rerank 时，使用轻量词面重合排序兜底。
-    scored = sorted(documents, key=lambda doc: lexical_overlap_score(query, doc.page_content), reverse=True)
+    scored = sorted(
+        documents, key=lambda doc: lexical_overlap_score(query, doc.page_content), reverse=True
+    )
     return scored[:top_n]

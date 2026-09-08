@@ -31,12 +31,14 @@ def normalize_query(text: str) -> str:
 
     return re.sub(r"\s+", " ", str(text or "")).strip()
 
+
 def format_history(history: list[dict[str, Any]], max_turns: int = 4) -> str:
     """只保留最近若干轮历史，既能处理追问，又避免 prompt 过长。"""
 
     if len(history) > 2 * max_turns:
         history = history[-2 * max_turns :]
     return "\n".join(f"{item['role']}：{item['content']}" for item in history)
+
 
 def extract_major_filter(query: str) -> dict | None:
     """从用户问题中提取专业、全校通用或上传文件范围。"""
@@ -60,6 +62,7 @@ def extract_major_filter(query: str) -> dict | None:
 
     return None
 
+
 def merge_where_filters(*filters: dict | None) -> dict | None:
     """合并多个 Chroma where 过滤条件。"""
 
@@ -69,6 +72,7 @@ def merge_where_filters(*filters: dict | None) -> dict | None:
     if len(valid_filters) == 1:
         return valid_filters[0]
     return {"$and": valid_filters}
+
 
 def apply_program_scope_filter(query: str, where_filter: dict | None) -> dict | None:
     """补充本科/专升本范围约束，减少检索到错误学制材料的概率。"""
@@ -81,6 +85,7 @@ def apply_program_scope_filter(query: str, where_filter: dict | None) -> dict | 
     # 默认普通本科查询排除专升本培养方案，避免同专业不同学制串库
     return merge_where_filters(where_filter, {"college": {"$ne": "专升本"}})
 
+
 def find_mentioned_majors(query: str) -> list[str]:
     """找出问题中提到的所有专业，用于对比题平衡召回。"""
 
@@ -89,6 +94,7 @@ def find_mentioned_majors(query: str) -> list[str]:
         if keyword in query and keyword not in matched:
             matched.append(keyword)
     return matched
+
 
 def classify_intent(query: str) -> dict[str, Any]:
     """规则版意图分类，作为 LLM 分类失败时的稳定兜底。"""
@@ -116,13 +122,16 @@ def classify_intent(query: str) -> dict[str, Any]:
         "intent": intent,
         "intent_label": INTENT_LABELS[intent],
         "retrieval_focus": retrieval_focus,
-        "requires_precise_match": any(token in query for token in ["多少", "几", "占比", "要求", "条件"]),
+        "requires_precise_match": any(
+            token in query for token in ["多少", "几", "占比", "要求", "条件"]
+        ),
         "mentioned_major": next((major for major in MAJOR_KEYWORD_MAP if major in query), ""),
         "mentioned_majors": find_mentioned_majors(query),
         "mentioned_scope": "unknown",
         "reason": "规则关键词识别",
         "classifier": "heuristic",
     }
+
 
 def extract_json_block(text: str) -> dict[str, Any] | None:
     """从 LLM 输出中提取 JSON；即使模型带了少量解释文字也尽量兼容。"""
@@ -140,6 +149,7 @@ def extract_json_block(text: str) -> dict[str, Any] | None:
         return json.loads(match.group(0))
     except Exception:
         return None
+
 
 def classify_intent_with_llm(query: str, llm: Tongyi | None) -> dict[str, Any] | None:
     """提示词版意图分类：让大模型输出结构化 JSON，便于后续路由。"""
@@ -199,6 +209,7 @@ def classify_intent_with_llm(query: str, llm: Tongyi | None) -> dict[str, Any] |
     except Exception as exc:
         print(f"[intent llm fallback] {exc}")
         return None
+
 
 def classify_intent_cached(query: str, llm: Tongyi | None) -> dict[str, Any]:
     """带缓存的意图识别入口，避免重复问题反复调用模型。"""

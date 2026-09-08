@@ -1,4 +1,4 @@
-﻿"""多模态处理模块。
+"""多模态处理模块。
 
 提供多模态内容处理：
 - 图片处理
@@ -7,17 +7,18 @@
 """
 
 from abc import ABC, abstractmethod
-from typing import Optional, Any, Dict, List
-from enum import Enum
+from enum import StrEnum
 from pathlib import Path
+from typing import Any, Dict
 
-from ..core import get_logger, ExceptionFactory, ErrorCode
+from ..core import ExceptionFactory, get_logger
 
 logger = get_logger(__name__)
 
 
-class ModalityType(str, Enum):
+class ModalityType(StrEnum):
     """模态类型枚举。"""
+
     TEXT = "text"
     IMAGE = "image"
     TABLE = "table"
@@ -27,35 +28,35 @@ class ModalityType(str, Enum):
 
 class BaseModalityProcessor(ABC):
     """模态处理器基类。"""
-    
+
     def __init__(self, modality_type: ModalityType):
         """初始化处理器。
-        
+
         Args:
             modality_type: 模态类型
         """
         self.modality_type = modality_type
         self.logger = get_logger(f"modality.{modality_type.value}")
-    
+
     @abstractmethod
     def process(self, content: Any) -> Dict[str, Any]:
         """处理内容。
-        
+
         Args:
             content: 输入内容
-            
+
         Returns:
             处理结果
         """
         pass
-    
+
     @abstractmethod
     def extract_text(self, content: Any) -> str:
         """提取文本。
-        
+
         Args:
             content: 输入内容
-            
+
         Returns:
             提取的文本
         """
@@ -64,17 +65,17 @@ class BaseModalityProcessor(ABC):
 
 class ImageProcessor(BaseModalityProcessor):
     """图片处理器。"""
-    
+
     def __init__(self):
         """初始化图片处理器。"""
         super().__init__(ModalityType.IMAGE)
-    
+
     def process(self, content: Any) -> Dict[str, Any]:
         """处理图片。
-        
+
         Args:
             content: 图片路径或字节数据
-            
+
         Returns:
             处理结果
         """
@@ -84,7 +85,7 @@ class ImageProcessor(BaseModalityProcessor):
                 path = Path(content)
                 if not path.exists():
                     raise ExceptionFactory.not_found(f"图片文件不存在: {content}")
-                
+
                 return {
                     "type": "image",
                     "path": str(path),
@@ -104,14 +105,14 @@ class ImageProcessor(BaseModalityProcessor):
             if isinstance(e, Exception):
                 raise
             self.logger.error(f"图片处理失败: {e}")
-            raise ExceptionFactory.wrap_exception(e)
-    
+            raise ExceptionFactory.wrap_exception(e) from e
+
     def extract_text(self, content: Any) -> str:
         """从图片提取文本（OCR）。
-        
+
         Args:
             content: 图片路径或字节数据
-            
+
         Returns:
             提取的文本
         """
@@ -123,13 +124,13 @@ class ImageProcessor(BaseModalityProcessor):
         except Exception as e:
             self.logger.error(f"图片文本提取失败: {e}")
             return ""
-    
+
     def analyze_image(self, content: Any) -> Dict[str, Any]:
         """分析图片内容。
-        
+
         Args:
             content: 图片路径或字节数据
-            
+
         Returns:
             分析结果
         """
@@ -149,23 +150,23 @@ class ImageProcessor(BaseModalityProcessor):
 
 class TableProcessor(BaseModalityProcessor):
     """表格处理器。"""
-    
+
     def __init__(self):
         """初始化表格处理器。"""
         super().__init__(ModalityType.TABLE)
-    
+
     def process(self, content: Any) -> Dict[str, Any]:
         """处理表格。
-        
+
         Args:
             content: 表格数据（DataFrame、列表、字典等）
-            
+
         Returns:
             处理结果
         """
         try:
             import pandas as pd
-            
+
             if isinstance(content, pd.DataFrame):
                 df = content
             elif isinstance(content, list):
@@ -174,7 +175,7 @@ class TableProcessor(BaseModalityProcessor):
                 df = pd.DataFrame(content)
             else:
                 raise ExceptionFactory.validation("不支持的表格格式")
-            
+
             return {
                 "type": "table",
                 "rows": len(df),
@@ -183,57 +184,57 @@ class TableProcessor(BaseModalityProcessor):
                 "sample": df.head(5).to_dict(orient="records"),
             }
         except ImportError:
-            raise ExceptionFactory.validation("请安装 pandas")
+            raise ExceptionFactory.validation("请安装 pandas") from None
         except Exception as e:
             if isinstance(e, Exception):
                 raise
             self.logger.error(f"表格处理失败: {e}")
-            raise ExceptionFactory.wrap_exception(e)
-    
+            raise ExceptionFactory.wrap_exception(e) from e
+
     def extract_text(self, content: Any) -> str:
         """从表格提取文本。
-        
+
         Args:
             content: 表格数据
-            
+
         Returns:
             提取的文本
         """
         try:
             import pandas as pd
-            
+
             if isinstance(content, pd.DataFrame):
                 df = content
             elif isinstance(content, (list, dict)):
                 df = pd.DataFrame(content)
             else:
                 return ""
-            
+
             # 转换为Markdown表格
             return df.to_markdown(index=False)
         except Exception as e:
             self.logger.error(f"表格文本提取失败: {e}")
             return ""
-    
+
     def analyze_table(self, content: Any) -> Dict[str, Any]:
         """分析表格结构。
-        
+
         Args:
             content: 表格数据
-            
+
         Returns:
             分析结果
         """
         try:
             import pandas as pd
-            
+
             if isinstance(content, pd.DataFrame):
                 df = content
             elif isinstance(content, (list, dict)):
                 df = pd.DataFrame(content)
             else:
                 return {}
-            
+
             return {
                 "rows": len(df),
                 "columns": len(df.columns),
@@ -248,38 +249,38 @@ class TableProcessor(BaseModalityProcessor):
 
 class ModalityFactory:
     """模态工厂。
-    
+
     使用示例：
         # 获取图片处理器
         processor = ModalityFactory.get_processor(ModalityType.IMAGE)
-        
+
         # 处理内容
         result = processor.process("path/to/image.png")
     """
-    
+
     _processors: Dict[ModalityType, BaseModalityProcessor] = {}
-    
+
     @classmethod
     def get_processor(cls, modality_type: ModalityType) -> BaseModalityProcessor:
         """获取处理器。
-        
+
         Args:
             modality_type: 模态类型
-            
+
         Returns:
             处理器实例
         """
         if modality_type not in cls._processors:
             cls._processors[modality_type] = cls._create_processor(modality_type)
         return cls._processors[modality_type]
-    
+
     @classmethod
     def _create_processor(cls, modality_type: ModalityType) -> BaseModalityProcessor:
         """创建处理器。
-        
+
         Args:
             modality_type: 模态类型
-            
+
         Returns:
             处理器实例
         """

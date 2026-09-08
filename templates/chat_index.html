@@ -1,10 +1,11 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>智能学业问答</title>
   <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3/dist/purify.min.js"></script>
   <style>
     :root {
       --bg: #f5f7fb;
@@ -163,6 +164,7 @@
     }
 
     .title { font-size: 18px; font-weight: 700; }
+    .top-title { display: flex; align-items: center; gap: 10px; }
     .status { font-size: 13px; color: var(--sub); }
 
     .top-actions {
@@ -333,16 +335,17 @@
 
     .composer {
       position: fixed;
-      left: calc(280px + (100vw - 280px) / 2);
+      left: 50%;
       transform: translateX(-50%);
       bottom: 16px;
-      width: min(980px, calc(100vw - 300px));
+      width: min(980px, calc(100vw - 24px));
       background: #fff;
       border: 1px solid var(--line);
       border-radius: 14px;
       box-shadow: 0 10px 30px rgba(15, 23, 42, 0.12);
       padding: 10px;
       z-index: 20;
+      max-width: calc(100vw - 24px);
     }
 
     .composer-row {
@@ -359,7 +362,38 @@
       padding: 10px 12px;
       font-size: 14px;
       outline: none;
+      resize: none;
+      min-height: 42px;
+      max-height: 140px;
+      line-height: 1.5;
+      font-family: inherit;
+      box-sizing: border-box;
     }
+
+    #query:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(31, 111, 235, 0.15);
+    }
+
+    .stop-btn {
+      border: none;
+      background: #f1f5f9;
+      color: #b91c1c;
+      border-radius: 10px;
+      padding: 10px 14px;
+      cursor: pointer;
+      font-weight: 600;
+      display: none;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .stop-btn.visible {
+      display: inline-flex;
+    }
+
+    /* 移动端侧栏抽屉 */
+    .burger-btn { display: none; }
 
     .typing { display: inline-flex; gap: 4px; }
     .typing span {
@@ -377,24 +411,55 @@
       40% { transform: translateY(-4px); opacity: 1; }
     }
 
-    @media (max-width: 920px) {
-      body { grid-template-columns: 1fr; }
-      .sidebar {
-        position: static;
-        min-height: auto;
-        border-right: none;
-        border-bottom: 1px solid var(--line);
-      }
-      .session-list { max-height: 220px; }
-      .composer {
-        left: 50%;
-        width: min(980px, calc(100vw - 20px));
-      }
+    /* 移动端侧栏抽屉 */
+    .burger-btn {
+      display: none;
+      border: 1px solid var(--line);
+      background: #fff;
+      color: var(--text);
+      border-radius: 10px;
+      padding: 9px 12px;
+      cursor: pointer;
+      font-size: 16px;
+      line-height: 1;
     }
 
-    @media (max-width: 760px) {
-      .composer-row { grid-template-columns: 1fr; }
+    @media (max-width: 880px) {
+      body { grid-template-columns: 1fr; }
+      .sidebar {
+        position: fixed;
+        top: 0;
+        bottom: 0;
+        left: 0;
+        min-height: 100vh;
+        width: 280px;
+        max-width: 84vw;
+        border-right: 1px solid var(--line);
+        box-shadow: 0 0 40px rgba(15, 23, 42, 0.18);
+        transform: translateX(-105%);
+        transition: transform 0.25s ease;
+        z-index: 50;
+      }
+      body.sidebar-open .sidebar { transform: translateX(0); }
+      .sidebar-scrim {
+        position: fixed;
+        inset: 0;
+        background: rgba(15, 23, 42, 0.4);
+        z-index: 40;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.2s ease;
+      }
+      body.sidebar-open .sidebar-scrim { opacity: 1; pointer-events: auto; }
+      .session-list { max-height: none; }
+      .burger-btn { display: inline-flex; align-items: center; }
+      .composer { bottom: 10px; }
+    }
+
+    @media (max-width: 520px) {
+      .composer-row { grid-template-columns: 1fr auto; }
       .msg { max-width: 100%; }
+      .top-actions { gap: 6px; }
     }
   </style>
 </head>
@@ -410,14 +475,18 @@
     </div>
   </aside>
 
+  <div class="sidebar-scrim" id="sidebar-scrim"></div>
+
   <div class="main">
     <header class="topbar">
       <div class="topbar-inner">
-        <div>
-          <div class="title">智能学业问答</div>
+        <div class="top-title">
+          <button class="burger-btn" id="burger-btn" aria-label="打开会话列表">☰</button>
+          <span class="title">智能学业问答</span>
           <div class="status" id="status-tag">系统就绪</div>
         </div>
         <div class="top-actions">
+          <button class="stop-btn" id="stop-btn">■ 停止</button>
           <button class="ghost-btn" id="clear-btn">清空当前会话</button>
           <button class="ghost-btn" id="mobile-new-btn">新建会话</button>
         </div>
@@ -431,7 +500,7 @@
 
   <section class="composer">
     <div class="composer-row">
-      <input id="query" type="text" placeholder="输入你的问题，例如：人工智能专业毕业学分要求是什么？" autocomplete="off" />
+      <textarea id="query" rows="1" placeholder="输入你的问题，例如：人工智能专业毕业学分要求是什么？"></textarea>
       <button class="ghost-btn" id="debug-link-btn" onclick="window.open('/debug', '_blank')">调试参数</button>
       <button class="send-btn" id="send-btn">发送</button>
     </div>
@@ -479,6 +548,28 @@
     let sessions = [];
     let activeSessionId = null;
     let sourcePreviewData = [];
+
+    // 流式中断：记录了当前正在进行的请求，便于“停止”按钮随时 Abort。
+    let activeAbortController = null;
+    let isStreaming = false;
+
+    // 真正的 Markdown：开启 GFM 换行与表格语法，提升长回答的可读性。
+    if (typeof marked !== 'undefined' && marked.setOptions) {
+      marked.setOptions({ gfm: true, breaks: true });
+    }
+
+    // 流式 UI 状态与中断入口（模块级，供“停止”按钮与各操作随时调用）。
+    function setStreamingUI(streaming) {
+      isStreaming = streaming;
+      const stopBtnEl = document.getElementById('stop-btn');
+      const sendBtnEl = document.getElementById('send-btn');
+      if (stopBtnEl) stopBtnEl.classList.toggle('visible', streaming);
+      if (sendBtnEl) sendBtnEl.disabled = streaming;
+    }
+
+    function stopStreaming() {
+      if (activeAbortController) activeAbortController.abort();
+    }
     const liveChannel = typeof BroadcastChannel !== 'undefined'
       ? new BroadcastChannel(LIVE_CHANNEL_NAME)
       : null;
@@ -848,6 +939,7 @@
     }
 
     // 流式文本里会混有调试段/溯源段，这里只渲染最终答案并拼接溯源区。
+    // Markdown 渲染经过 DOMPurify 消毒，避免模型输出中的 HTML 造成 XSS。
     function renderAnswer(rawText) {
       const sourceText = extractSection(rawText, SOURCES_START, SOURCES_END);
       const sourcesData = parseSourcesJson(rawText);
@@ -855,7 +947,9 @@
       let answerText = stripSection(rawText, DEBUG_START, DEBUG_END);
       answerText = stripSection(answerText, SOURCES_START, SOURCES_END);
       answerText = stripSection(answerText, SOURCES_JSON_START, SOURCES_JSON_END);
-      return marked.parse(answerText || '') + buildSourcesHtml(sourcesData, sourceText);
+      const rendered = (typeof marked !== 'undefined') ? marked.parse(answerText || '') : escapeHtml(answerText);
+      const sanitized = typeof DOMPurify !== 'undefined' ? DOMPurify.sanitize(rendered) : rendered;
+      return sanitized + buildSourcesHtml(sourcesData, sourceText);
     }
 
     function bindSourceToggle(container) {
@@ -916,10 +1010,19 @@
         query
       });
 
+      // 若上一次请求仍在进行，先中止它，避免并发流互相覆盖。
+      if (activeAbortController) activeAbortController.abort();
+
+      const abortController = new AbortController();
+      activeAbortController = abortController;
+      setStreamingUI(true);
+
       const typingId = `typing-${Date.now()}`;
       appendMessageNode('assistant', '<div class="typing"><span></span><span></span><span></span></div>', true, typingId);
       const requestStart = performance.now();
       let firstChunkAt = null;
+      let aiNode = null;
+      let fullText = '';
 
       function buildPerformanceSnapshot(doneAt = performance.now()) {
         // 这些耗时会同步给 /debug 页面，用来展示首字节、生成和总耗时。
@@ -931,6 +1034,20 @@
         };
       }
 
+      // 把流式期间已经生成的（部分或完整）回答归档到当前会话，并复位中断状态。
+      function finalizeStream() {
+        bindSourceToggle(aiNode);
+        const active = getActiveSession();
+        if (fullText && active && active.id === session.id) {
+          active.messages.push({ role: 'assistant', type: 'assistant_raw', content: fullText });
+          active.updatedAt = Date.now();
+          saveSessions();
+          renderSessionList();
+        }
+        activeAbortController = null;
+        setStreamingUI(false);
+      }
+
       try {
         const response = await fetch('/chat/stream', {
           // 对应后端 rag_0319/app.py 的 stream_response 接口。
@@ -940,7 +1057,8 @@
             query,
             conversation_id: session.id,
             options: getSharedRetrievalOptions()
-          })
+          }),
+          signal: abortController.signal
         });
 
         if (!response.ok) throw new Error('请求失败');
@@ -948,10 +1066,9 @@
         const typingNode = document.getElementById(typingId);
         if (typingNode && typingNode.parentElement) typingNode.parentElement.remove();
 
-        const aiNode = appendMessageNode('assistant', '', false, `ai-${Date.now()}`);
+        aiNode = appendMessageNode('assistant', '', false, `ai-${Date.now()}`);
         const reader = response.body.getReader();
         const decoder = new TextDecoder('utf-8');
-        let fullText = '';
 
         while (true) {
           // 流式读取后端 chunk：每来一段就重新渲染答案，所以页面会逐字更新。
@@ -971,8 +1088,6 @@
           });
         }
 
-        bindSourceToggle(aiNode);
-        // 完整回答保存到当前会话；下一轮刷新页面或切换会话时仍能恢复。
         const doneAt = performance.now();
         broadcastLiveEvent({
           type: 'qa_stream_done',
@@ -982,18 +1097,25 @@
           fullText,
           performance: buildPerformanceSnapshot(doneAt)
         });
-        const active = getActiveSession();
-        if (active && active.id === session.id) {
-          active.messages.push({ role: 'assistant', type: 'assistant_raw', content: fullText });
-          active.updatedAt = Date.now();
-          saveSessions();
-          renderSessionList();
-        }
-
+        finalizeStream();
         statusTag.textContent = '系统就绪';
       } catch (error) {
         const typingNode = document.getElementById(typingId);
         if (typingNode && typingNode.parentElement) typingNode.parentElement.remove();
+
+        // 手动停止：AbortError 视为正常中断，归档当前已生成的部分回答。
+        if (error && error.name === 'AbortError') {
+          finalizeStream();
+          broadcastLiveEvent({
+            type: 'qa_stream_stopped',
+            streamId,
+            sessionId: session.id,
+            query,
+            fullText
+          });
+          statusTag.textContent = '已停止生成';
+          return;
+        }
 
         appendMessageNode('assistant', '请求失败，请检查后端服务是否正常。', false);
         const active = getActiveSession();
@@ -1009,11 +1131,14 @@
           query,
           message: '请求失败，请检查后端服务是否正常。'
         });
+        activeAbortController = null;
+        setStreamingUI(false);
         statusTag.textContent = '请求失败';
       }
     }
 
     async function clearCurrentConversation() {
+      stopStreaming();
       const session = getActiveSession();
       if (!session) return;
 
@@ -1042,9 +1167,26 @@
     clearBtn.addEventListener('click', clearCurrentConversation);
     newChatBtn.addEventListener('click', createNewSession);
     mobileNewBtn.addEventListener('click', createNewSession);
+    document.getElementById('stop-btn').addEventListener('click', stopStreaming);
 
+    // 移动端抽屉：汉堡按钮打开侧栏，遮罩点击关闭。
+    const burgerBtn = document.getElementById('burger-btn');
+    const sidebarScrim = document.getElementById('sidebar-scrim');
+    function toggleSidebar(forceClose) {
+      const shouldOpen = forceClose ? false : !document.body.classList.contains('sidebar-open');
+      document.body.classList.toggle('sidebar-open', shouldOpen);
+    }
+    burgerBtn.addEventListener('click', () => toggleSidebar(false));
+    sidebarScrim.addEventListener('click', () => toggleSidebar(true));
+
+    // 多行输入框：Enter 发送、Shift+Enter 换行，并根据内容自动增高。
+    function autoResizeQuery() {
+      queryInput.style.height = 'auto';
+      queryInput.style.height = Math.min(queryInput.scrollHeight, 140) + 'px';
+    }
+    queryInput.addEventListener('input', autoResizeQuery);
     queryInput.addEventListener('keydown', event => {
-      if (event.key === 'Enter') {
+      if (event.key === 'Enter' && !event.shiftKey) {
         event.preventDefault();
         sendMessage();
       }

@@ -1,4 +1,4 @@
-﻿"""RAG 检索与生成主流程。
+"""RAG 检索与生成主流程。
 
 答辩定位：
 1. `retrieve_documents`：问题改写、意图识别、多路召回、重排、溯源调试信息。
@@ -6,23 +6,22 @@
 3. `get_rag_chain`：把检索结果拼进提示词，并补充参考依据。
 """
 
-import os
-import re
 from typing import Any
-from functools import lru_cache
 
-from dotenv import load_dotenv
 from langchain_core.documents import Document
 from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import PromptTemplate
 
 from ..core import get_logger
 from ..core.simple_llm_factory import create_llm, get_llm_config
-
-from .cache_manager import get_retrieval_cache_stats
 from .constants import MAJOR_KEYWORD_MAP
-from .formatting import build_debug_payload, build_source_summary, extract_sources, format_docs
-from .intent import apply_program_scope_filter, classify_intent_cached, extract_major_filter, format_history
+from .formatting import build_debug_payload, extract_sources, format_docs
+from .intent import (
+    apply_program_scope_filter,
+    classify_intent_cached,
+    extract_major_filter,
+    format_history,
+)
 from .query_expansion import (
     generate_hyde_document_cached,
     generate_multi_queries_cached,
@@ -30,12 +29,10 @@ from .query_expansion import (
 )
 from .search import (
     advanced_hybrid_search,
-    balanced_comparison_selection,
     bm25_search,
     build_comparison_queries,
     deduplicate_documents,
     detect_query_hints,
-    document_signature,
     fetch_documents,
     get_vectorstore,
     lexical_overlap_score,
@@ -48,7 +45,7 @@ logger = get_logger(__name__)
 
 def get_llm():
     """加载LLM模型（根据配置自动选择）。
-    
+
     支持的模型：
     - 公司内网：qwen3-32b
     - DeepSeek：deepseek-chat, deepseek-reasoner
@@ -56,7 +53,7 @@ def get_llm():
     - 通义千问：tongyi-max, tongyi-plus, tongyi-turbo
     - OpenAI：gpt-4o
     - 本地：ollama-qwen2
-    
+
     配置方式：修改 .env 文件中的 LLM_MODEL
     """
     config = get_llm_config()
@@ -64,9 +61,11 @@ def get_llm():
     return create_llm()
 
 
-def retrieve_documents(input_data: dict[str, Any], llm=None, options: dict[str, Any] | None = None) -> dict[str, Any]:
+def retrieve_documents(
+    input_data: dict[str, Any], llm=None, options: dict[str, Any] | None = None
+) -> dict[str, Any]:
     """检索主流程：把用户问题转换为可回答的证据列表和调试信息。
-    
+
     输入：`{"query": 当前问题, "history": 历史对话}` 和前端检索参数。
     输出：最终证据 `documents`、溯源 `sources`、调试信息 `debug`，再交给生成链回答。
     """
@@ -74,7 +73,7 @@ def retrieve_documents(input_data: dict[str, Any], llm=None, options: dict[str, 
     timer = StageTimer()
 
     options = options or {}
-    query = input_data.get("query", "")
+    input_data.get("query", "")
 
     # 如果没有传入llm，创建一个
     if llm is None:
@@ -90,7 +89,9 @@ def retrieve_documents(input_data: dict[str, Any], llm=None, options: dict[str, 
     intent_info = classify_intent_cached(rewritten_query, llm)
     timer.mark_from("intent", stage_start)
 
-    where_filter = apply_program_scope_filter(rewritten_query, extract_major_filter(rewritten_query))
+    where_filter = apply_program_scope_filter(
+        rewritten_query, extract_major_filter(rewritten_query)
+    )
     stage_start = timer.stage_start()
     # 第三步：连接 Chroma 向量库；where_filter 会限制专业、全校通用或用户上传范围。
     vectorstore = get_vectorstore()
@@ -126,24 +127,34 @@ def retrieve_documents(input_data: dict[str, Any], llm=None, options: dict[str, 
     for candidate_query in retrieval_queries:
         candidate_specs = [(candidate_query, where_filter)]
         if query_hints["is_comparison"] and len(query_hints["mentioned_majors"]) >= 2:
-            candidate_specs = build_comparison_queries(candidate_query, query_hints["mentioned_majors"])
+            candidate_specs = build_comparison_queries(
+                candidate_query, query_hints["mentioned_majors"]
+            )
 
         for actual_query, actual_filter in candidate_specs:
             if search_type == "hybrid":
-                hybrid_hits = advanced_hybrid_search(vectorstore, actual_query, actual_filter, base_k, intent_info)
+                hybrid_hits = advanced_hybrid_search(
+                    vectorstore, actual_query, actual_filter, base_k, intent_info
+                )
                 debug_candidates.extend(hybrid_hits)
                 retrieved_documents.extend(hit["document"] for hit in hybrid_hits)
             else:
-                docs = fetch_documents(vectorstore, actual_query, actual_filter, search_type, base_k)
+                docs = fetch_documents(
+                    vectorstore, actual_query, actual_filter, search_type, base_k
+                )
                 retrieved_documents.extend(docs)
                 for document in docs:
                     debug_candidates.append(
                         {
                             "document": document,
-                            "final_score": round(lexical_overlap_score(actual_query, document.page_content), 4),
+                            "final_score": round(
+                                lexical_overlap_score(actual_query, document.page_content), 4
+                            ),
                             "vector_score": None,
                             "bm25_score": None,
-                            "lexical_score": round(lexical_overlap_score(actual_query, document.page_content), 4),
+                            "lexical_score": round(
+                                lexical_overlap_score(actual_query, document.page_content), 4
+                            ),
                             "metadata_boost": None,
                             "field_boost": None,
                             "score_breakdown": [f"{search_type} 召回"],
@@ -154,16 +165,22 @@ def retrieve_documents(input_data: dict[str, Any], llm=None, options: dict[str, 
     stage_start = timer.stage_start()
     # 第七步：根据意图追加定向召回，避免手册/上传材料/多专业对比这类问题漏掉关键证据。
     if intent_info["retrieval_focus"] == "diverse":
-        extra_docs = fetch_documents(vectorstore, rewritten_query, where_filter, "similarity", base_k)
+        extra_docs = fetch_documents(
+            vectorstore, rewritten_query, where_filter, "similarity", base_k
+        )
         retrieved_documents.extend(extra_docs)
 
     if intent_info["retrieval_focus"] == "handbook":
         retrieved_documents.extend(
-            fetch_documents(vectorstore, rewritten_query, {"college": {"$eq": "全校通用"}}, "similarity", base_k)
+            fetch_documents(
+                vectorstore, rewritten_query, {"college": {"$eq": "全校通用"}}, "similarity", base_k
+            )
         )
     if intent_info["retrieval_focus"] == "uploaded":
         retrieved_documents.extend(
-            fetch_documents(vectorstore, rewritten_query, {"college": {"$eq": "用户上传"}}, "similarity", base_k)
+            fetch_documents(
+                vectorstore, rewritten_query, {"college": {"$eq": "用户上传"}}, "similarity", base_k
+            )
         )
 
     if query_hints["is_comparison"] and len(query_hints["mentioned_majors"]) >= 2:
@@ -177,7 +194,9 @@ def retrieve_documents(input_data: dict[str, Any], llm=None, options: dict[str, 
             )
             targeted_query = f"{major_keyword} 最低毕业学分/学分要求"
             retrieved_documents.extend(
-                fetch_documents(vectorstore, targeted_query, major_filter, "similarity", max(4, base_k))
+                fetch_documents(
+                    vectorstore, targeted_query, major_filter, "similarity", max(4, base_k)
+                )
             )
             bm25_hits = bm25_search(targeted_query, major_filter, max(3, base_k // 2))
             retrieved_documents.extend(document for document, _ in bm25_hits)
@@ -188,7 +207,9 @@ def retrieve_documents(input_data: dict[str, Any], llm=None, options: dict[str, 
     # 第八步：去重 + 重排，把多路召回结果收敛为最相关的一组证据。
     retrieved_documents = deduplicate_documents(retrieved_documents)
     if enable_rerank and retrieved_documents:
-        retrieved_documents = rerank_documents(rewritten_query, retrieved_documents, top_k=requested_k)
+        retrieved_documents = rerank_documents(
+            rewritten_query, retrieved_documents, top_k=requested_k
+        )
     else:
         retrieved_documents = retrieved_documents[:requested_k]
     timer.mark_from("rerank", stage_start)

@@ -1,4 +1,4 @@
-﻿"""智能体模块。
+"""智能体模块。
 
 提供多智能体架构：
 - 智能体基类（BaseAgent）
@@ -11,10 +11,17 @@
 - Function Calling智能体（FunctionCallingAgent）
 """
 
-from .base_agent import BaseAgent, AgentRole, QAAgent, DocAnalyzerAgent, RecommenderAgent, ReviewerAgent
+from .base_agent import (
+    AgentRole,
+    BaseAgent,
+    DocAnalyzerAgent,
+    QAAgent,
+    RecommenderAgent,
+    ReviewerAgent,
+)
 from .coordinator import AgentCoordinator, get_coordinator
-from .router import AgentRouter
 from .function_calling_agent import FunctionCallingAgent, run_function_calling_agent
+from .router import AgentRouter
 
 __all__ = [
     "BaseAgent",

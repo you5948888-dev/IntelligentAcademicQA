@@ -46,6 +46,7 @@ def rephrase_query(input_data: dict[str, Any], llm: Tongyi) -> str:
         print(f"[rephrase fallback] {exc}")
         return normalize_query(input_data.get("query", ""))
 
+
 def rephrase_query_cached(input_data: dict[str, Any], llm: Tongyi) -> str:
     """带缓存的问题改写。
 
@@ -61,6 +62,7 @@ def rephrase_query_cached(input_data: dict[str, Any], llm: Tongyi) -> str:
     rewritten = rephrase_query(input_data, llm)
     QUERY_REWRITE_CACHE.set(cache_key, rewritten)
     return rewritten
+
 
 def generate_multi_queries(query: str, llm: Tongyi | None, enable_multi_query: bool) -> list[str]:
     """生成多个检索问法；先用规则扩展，再可选调用 LLM 补充。"""
@@ -101,7 +103,10 @@ def generate_multi_queries(query: str, llm: Tongyi | None, enable_multi_query: b
 
     return queries[:4]
 
-def generate_multi_queries_cached(query: str, llm: Tongyi | None, enable_multi_query: bool) -> list[str]:
+
+def generate_multi_queries_cached(
+    query: str, llm: Tongyi | None, enable_multi_query: bool
+) -> list[str]:
     """带缓存的 Multi-Query 入口，避免同一问题重复调用 LLM。"""
 
     cache_key = build_cache_key("multi_query", query, enable_multi_query)
@@ -111,6 +116,7 @@ def generate_multi_queries_cached(query: str, llm: Tongyi | None, enable_multi_q
     queries = generate_multi_queries(query, llm, enable_multi_query)
     MULTI_QUERY_CACHE.set(cache_key, queries)
     return queries
+
 
 def generate_hyde_document(query: str, llm: Tongyi | None, enable_hyde: bool) -> str | None:
     """HyDE：先生成一段可能答案摘要，再用摘要去做语义检索。"""
@@ -134,6 +140,7 @@ def generate_hyde_document(query: str, llm: Tongyi | None, enable_hyde: bool) ->
     except Exception as exc:
         print(f"[HyDE fallback] {exc}")
         return None
+
 
 def generate_hyde_document_cached(query: str, llm: Tongyi | None, enable_hyde: bool) -> str | None:
     """带缓存的 HyDE 入口；关闭开关时直接返回 None。"""

@@ -1,4 +1,4 @@
-﻿"""学生类型和文档分类模块。
+"""学生类型和文档分类模块。
 
 支持：
 - 学生类型识别
@@ -6,28 +6,30 @@
 - 智能检索过滤
 """
 
-from enum import Enum
-from typing import List, Dict, Any, Optional
 from dataclasses import dataclass
+from enum import StrEnum
+from typing import Any, Dict
 
 
-class StudentType(str, Enum):
+class StudentType(StrEnum):
     """学生类型"""
-    UNDERGRADUATE = "undergraduate"      # 本科生
-    GRADUATE = "graduate"                # 研究生
-    DOCTORAL = "doctoral"                # 博士生
+
+    UNDERGRADUATE = "undergraduate"  # 本科生
+    GRADUATE = "graduate"  # 研究生
+    DOCTORAL = "doctoral"  # 博士生
     COLLEGE_UPGRADE = "college_upgrade"  # 专升本
-    ALL = "all"                          # 全部
+    ALL = "all"  # 全部
 
 
-class DocType(str, Enum):
+class DocType(StrEnum):
     """文档类型"""
-    TRAINING_PLAN = "training_plan"      # 培养方案
+
+    TRAINING_PLAN = "training_plan"  # 培养方案
     STUDENT_HANDBOOK = "student_handbook"  # 学生手册
-    COURSE_OUTLINE = "course_outline"    # 课程大纲
-    NOTICE = "notice"                    # 通知公告
-    POLICY = "policy"                    # 规章制度
-    OTHER = "other"                      # 其他
+    COURSE_OUTLINE = "course_outline"  # 课程大纲
+    NOTICE = "notice"  # 通知公告
+    POLICY = "policy"  # 规章制度
+    OTHER = "other"  # 其他
 
 
 # 学生类型配置
@@ -82,58 +84,73 @@ DOC_TYPE_CONFIG = {
 @dataclass
 class QueryContext:
     """查询上下文"""
-    student_type: Optional[StudentType] = None
-    doc_type: Optional[DocType] = None
-    college: Optional[str] = None
-    major: Optional[str] = None
-    year: Optional[str] = None
+
+    student_type: StudentType | None = None
+    doc_type: DocType | None = None
+    college: str | None = None
+    major: str | None = None
+    year: str | None = None
 
 
 class StudentTypeDetector:
     """学生类型检测器"""
-    
+
     @staticmethod
-    def detect(query: str) -> Optional[StudentType]:
+    def detect(query: str) -> StudentType | None:
         """从问题中检测学生类型"""
         query_lower = query.lower()
-        
-        for student_type in [StudentType.DOCTORAL, StudentType.GRADUATE, 
-                           StudentType.COLLEGE_UPGRADE, StudentType.UNDERGRADUATE]:
+
+        for student_type in [
+            StudentType.DOCTORAL,
+            StudentType.GRADUATE,
+            StudentType.COLLEGE_UPGRADE,
+            StudentType.UNDERGRADUATE,
+        ]:
             config = STUDENT_TYPE_CONFIG[student_type]
             for keyword in config["keywords"]:
                 if keyword in query_lower:
                     return student_type
-        
+
         return None
-    
+
     @staticmethod
-    def detect_doc_type(query: str) -> Optional[DocType]:
+    def detect_doc_type(query: str) -> DocType | None:
         """从问题中检测文档类型"""
         query_lower = query.lower()
-        
+
         for doc_type, config in DOC_TYPE_CONFIG.items():
             for keyword in config["keywords"]:
                 if keyword in query_lower:
                     return doc_type
-        
+
         return None
-    
+
     @staticmethod
-    def detect_college(query: str) -> Optional[str]:
+    def detect_college(query: str) -> str | None:
         """从问题中检测学院"""
         colleges = [
-            "水利学院", "计算机学院", "信息工程学院", "电气工程学院",
-            "土木与交通学院", "机械学院", "环境与市政工程学院",
-            "管理与经济学院", "数学与统计学院", "外国语学院",
-            "法学院", "艺术学院", "建筑学院", "材料学院",
+            "水利学院",
+            "计算机学院",
+            "信息工程学院",
+            "电气工程学院",
+            "土木与交通学院",
+            "机械学院",
+            "环境与市政工程学院",
+            "管理与经济学院",
+            "数学与统计学院",
+            "外国语学院",
+            "法学院",
+            "艺术学院",
+            "建筑学院",
+            "材料学院",
         ]
-        
+
         for college in colleges:
             if college in query:
                 return college
-        
+
         return None
-    
+
     @classmethod
     def analyze_query(cls, query: str) -> QueryContext:
         """分析问题，提取上下文信息"""
@@ -146,12 +163,12 @@ class StudentTypeDetector:
 
 class DocumentClassifier:
     """文档分类器"""
-    
+
     @staticmethod
     def classify_by_path(file_path: str) -> Dict[str, Any]:
         """根据文件路径分类文档"""
         path_lower = file_path.lower()
-        
+
         # 学生类型
         student_type = StudentType.UNDERGRADUATE
         if "graduate" in path_lower or "研究生" in path_lower:
@@ -162,7 +179,7 @@ class DocumentClassifier:
             student_type = StudentType.COLLEGE_UPGRADE
         elif "common" in path_lower:
             student_type = StudentType.ALL
-        
+
         # 文档类型
         doc_type = DocType.OTHER
         if "培养方案" in path_lower or "培养计划" in path_lower:
@@ -173,7 +190,7 @@ class DocumentClassifier:
             doc_type = DocType.COURSE_OUTLINE
         elif "通知" in path_lower or "公告" in path_lower:
             doc_type = DocType.NOTICE
-        
+
         # 学院
         college = None
         colleges = ["水利学院", "计算机学院", "信息工程学院", "电气工程学院"]
@@ -181,18 +198,18 @@ class DocumentClassifier:
             if c in path_lower:
                 college = c
                 break
-        
+
         return {
             "student_type": student_type.value,
             "doc_type": doc_type.value,
             "college": college,
         }
-    
+
     @staticmethod
     def get_metadata(file_path: str, content: str = "") -> Dict[str, Any]:
         """获取文档元数据"""
         classification = DocumentClassifier.classify_by_path(file_path)
-        
+
         if content:
             # 检测专业
             major_keywords = ["人工智能", "计算机科学", "软件工程", "数据科学"]
@@ -200,23 +217,24 @@ class DocumentClassifier:
                 if major in content:
                     classification["major"] = major
                     break
-            
+
             # 检测年份
             import re
+
             year_match = re.search(r"20\d{2}", content)
             if year_match:
                 classification["year"] = year_match.group()
-        
+
         return classification
 
 
 # 便捷函数
-def detect_student_type(query: str) -> Optional[StudentType]:
+def detect_student_type(query: str) -> StudentType | None:
     """检测学生类型"""
     return StudentTypeDetector.detect(query)
 
 
-def detect_doc_type(query: str) -> Optional[DocType]:
+def detect_doc_type(query: str) -> DocType | None:
     """检测文档类型"""
     return StudentTypeDetector.detect_doc_type(query)
 

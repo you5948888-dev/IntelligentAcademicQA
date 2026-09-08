@@ -1,13 +1,12 @@
-﻿"""健康检查和监控API。"""
+"""健康检查和监控API。"""
 
 import time
-import psutil
 from datetime import datetime
-from typing import Dict, Any
 
+import psutil
 from fastapi import APIRouter
 
-from ..core import get_logger, get_config
+from ..core import get_config, get_logger
 from ..core.cache import CacheFactory
 from ..core.database import DatabaseFactory
 
@@ -22,7 +21,7 @@ START_TIME = time.time()
 @router.get("/health", summary="健康检查")
 async def health_check():
     """健康检查接口。
-    
+
     用于负载均衡器和监控系统检查服务状态。
     """
     try:
@@ -33,7 +32,7 @@ async def health_check():
                 session.execute("SELECT 1")
         except Exception as e:
             db_status = f"unhealthy: {e}"
-        
+
         # 检查缓存
         cache_status = "healthy"
         try:
@@ -43,10 +42,10 @@ async def health_check():
                 cache_status = "unhealthy: read/write failed"
         except Exception as e:
             cache_status = f"unhealthy: {e}"
-        
+
         # 整体状态
         is_healthy = db_status == "healthy" and cache_status == "healthy"
-        
+
         return {
             "status": "healthy" if is_healthy else "unhealthy",
             "timestamp": datetime.utcnow().isoformat(),
@@ -54,7 +53,7 @@ async def health_check():
             "checks": {
                 "database": db_status,
                 "cache": cache_status,
-            }
+            },
         }
     except Exception as e:
         logger.error(f"健康检查失败: {e}")
@@ -67,7 +66,7 @@ async def health_check():
 @router.get("/metrics", summary="系统指标")
 async def metrics():
     """系统指标接口。
-    
+
     返回系统运行指标，可用于监控。
     """
     try:
@@ -75,7 +74,7 @@ async def metrics():
         cpu_percent = psutil.cpu_percent(interval=0.1)
         memory = psutil.virtual_memory()
         disk = psutil.disk_usage("/")
-        
+
         # 缓存统计
         cache_stats = {}
         try:
@@ -83,7 +82,7 @@ async def metrics():
             cache_stats = cache.get_stats()
         except Exception:
             pass
-        
+
         return {
             "timestamp": datetime.utcnow().isoformat(),
             "uptime": int(time.time() - START_TIME),

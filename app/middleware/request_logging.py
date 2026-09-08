@@ -1,4 +1,4 @@
-﻿"""请求日志中间件。
+"""请求日志中间件。
 
 提供统一的请求日志记录：
 - 请求ID追踪
@@ -19,13 +19,13 @@ logger = get_logger(__name__)
 
 class RequestLoggingMiddleware(BaseHTTPMiddleware):
     """请求日志中间件。"""
-    
+
     async def dispatch(self, request: Request, call_next: Callable):
         """处理请求。"""
         # 生成请求ID
         request_id = LoggerFactory.generate_request_id()
         request.state.request_id = request_id
-        
+
         # 记录请求开始
         start_time = time.time()
         logger.info(
@@ -36,16 +36,16 @@ class RequestLoggingMiddleware(BaseHTTPMiddleware):
                 "path": request.url.path,
                 "query_params": str(request.query_params),
                 "client_host": request.client.host if request.client else "unknown",
-            }
+            },
         )
-        
+
         # 处理请求
         try:
             response = await call_next(request)
-            
+
             # 计算耗时
             duration = time.time() - start_time
-            
+
             # 记录请求完成
             logger.info(
                 f"请求完成: {request.method} {request.url.path} - {response.status_code}",
@@ -55,14 +55,14 @@ class RequestLoggingMiddleware(BaseHTTPMiddleware):
                     "path": request.url.path,
                     "status_code": response.status_code,
                     "duration_ms": round(duration * 1000, 2),
-                }
+                },
             )
-            
+
             # 添加请求ID到响应头
             response.headers["X-Request-ID"] = request_id
-            
+
             return response
-            
+
         except Exception as e:
             duration = time.time() - start_time
             logger.error(
@@ -81,7 +81,7 @@ class RequestLoggingMiddleware(BaseHTTPMiddleware):
 
 def register_request_logging(app: FastAPI) -> None:
     """注册请求日志中间件。
-    
+
     Args:
         app: FastAPI应用实例
     """

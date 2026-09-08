@@ -1,13 +1,13 @@
-﻿"""统一响应格式。"""
+"""统一响应格式。"""
 
-from typing import Any, Optional, Dict
-from pydantic import BaseModel
+from typing import Any
+
 from fastapi.responses import JSONResponse
 
 
 class ApiResponse:
     """统一API响应"""
-    
+
     @staticmethod
     def success(
         data: Any = None,
@@ -21,9 +21,9 @@ class ApiResponse:
                 "status": "success",
                 "message": message,
                 "data": data,
-            }
+            },
         )
-    
+
     @staticmethod
     def error(
         message: str = "error",
@@ -40,12 +40,12 @@ class ApiResponse:
             content["detail"] = detail
         if error_code:
             content["error_code"] = error_code
-        
+
         return JSONResponse(
             status_code=code,
             content=content,
         )
-    
+
     @staticmethod
     def paginated(
         data: list,
@@ -67,17 +67,17 @@ class ApiResponse:
                     "page_size": page_size,
                     "total_pages": (total + page_size - 1) // page_size,
                 },
-            }
+            },
         )
 
 
-def validate_request(data: dict, required_fields: list) -> Optional[str]:
+def validate_request(data: dict, required_fields: list) -> str | None:
     """验证请求数据
-    
+
     Args:
         data: 请求数据
         required_fields: 必需字段列表
-    
+
     Returns:
         错误信息或None
     """
@@ -91,12 +91,12 @@ def sanitize_input(text: str, max_length: int = 10000) -> str:
     """清理输入文本"""
     if not text:
         return ""
-    
+
     # 去除首尾空白
     text = text.strip()
-    
+
     # 限制长度
     if len(text) > max_length:
         text = text[:max_length]
-    
+
     return text

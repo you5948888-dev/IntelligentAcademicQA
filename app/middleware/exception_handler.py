@@ -1,4 +1,4 @@
-﻿"""异常处理中间件。
+"""异常处理中间件。
 
 提供统一的异常处理机制：
 - 捕获所有异常
@@ -7,12 +7,11 @@
 """
 
 import traceback
-from typing import Callable
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from ..core.exceptions import BaseException, ExceptionFactory, ErrorCode
+from ..core.exceptions import BaseException, ErrorCode
 from ..core.logger import get_logger
 
 logger = get_logger(__name__)
@@ -20,11 +19,11 @@ logger = get_logger(__name__)
 
 def register_exception_handlers(app: FastAPI) -> None:
     """注册异常处理器。
-    
+
     Args:
         app: FastAPI应用实例
     """
-    
+
     @app.exception_handler(BaseException)
     async def base_exception_handler(request: Request, exc: BaseException) -> JSONResponse:
         """处理自定义异常。"""
@@ -34,10 +33,10 @@ def register_exception_handlers(app: FastAPI) -> None:
                 "request_id": getattr(request.state, "request_id", None),
                 "error_code": exc.code,
                 "path": request.url.path,
-            }
+            },
         )
         return exc.to_response()
-    
+
     @app.exception_handler(ValueError)
     async def value_error_handler(request: Request, exc: ValueError) -> JSONResponse:
         """处理参数错误。"""
@@ -46,7 +45,7 @@ def register_exception_handlers(app: FastAPI) -> None:
             extra={
                 "request_id": getattr(request.state, "request_id", None),
                 "path": request.url.path,
-            }
+            },
         )
         return JSONResponse(
             status_code=400,
@@ -54,14 +53,14 @@ def register_exception_handlers(app: FastAPI) -> None:
                 "status": "error",
                 "code": ErrorCode.INVALID_PARAMS,
                 "message": str(exc),
-            }
+            },
         )
-    
+
     @app.exception_handler(Exception)
     async def general_exception_handler(request: Request, exc: Exception) -> JSONResponse:
         """处理未知异常。"""
         request_id = getattr(request.state, "request_id", "unknown")
-        
+
         logger.error(
             f"未处理的异常: {exc}",
             extra={
@@ -71,7 +70,7 @@ def register_exception_handlers(app: FastAPI) -> None:
             },
             exc_info=True,
         )
-        
+
         return JSONResponse(
             status_code=500,
             content={
@@ -79,5 +78,5 @@ def register_exception_handlers(app: FastAPI) -> None:
                 "code": ErrorCode.UNKNOWN_ERROR,
                 "message": "服务器内部错误，请稍后重试",
                 "request_id": request_id,
-            }
+            },
         )

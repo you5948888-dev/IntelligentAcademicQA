@@ -1,4 +1,4 @@
-﻿"""健康检查脚本。
+"""健康检查脚本。
 
 检查系统各组件是否正常运行。"""
 
@@ -13,7 +13,7 @@ def health_check():
     print("=" * 50)
     print("  系统健康检查")
     print("=" * 50)
-    
+
     checks = [
         ("核心模块", check_core),
         ("数据库", check_database),
@@ -21,7 +21,7 @@ def health_check():
         ("工具系统", check_tools),
         ("配置文件", check_config),
     ]
-    
+
     results = []
     for name, check_func in checks:
         try:
@@ -31,46 +31,46 @@ def health_check():
         except Exception as e:
             results.append((name, f"✗ 错误: {e}", False))
             print(f"  [ERROR] {name}: {e}")
-    
+
     print("\n" + "=" * 50)
     print("  检查结果")
     print("=" * 50)
-    
+
     passed = 0
     for name, status, result in results:
         icon = "✓" if result else "✗"
         print(f"  {icon} {name}: {status}")
         if result:
             passed += 1
-    
+
     print(f"\n  总计: {passed}/{len(results)} 通过")
     print("=" * 50)
-    
+
     return passed == len(results)
 
 
 def check_core():
     """检查核心模块"""
-    from app.core import get_logger, ConfigFactory, ExceptionFactory
     return True
 
 
 def check_database():
     """检查数据库"""
-    from app.core import DatabaseFactory
     return True
 
 
 def check_knowledge_graph():
     """检查知识图谱"""
     from app.knowledge_graph import get_major_info
+
     info = get_major_info("人工智能")
     return "name" in info
 
 
 def check_tools():
     """检查工具系统"""
-    from app.tools import ToolRegistry, DateTimeTool
+    from app.tools import DateTimeTool, ToolRegistry
+
     ToolRegistry.register(DateTimeTool())
     result = ToolRegistry.execute_tool("get_current_datetime")
     return "年" in result

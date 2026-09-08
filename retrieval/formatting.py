@@ -41,6 +41,7 @@ def format_docs(documents: list[Document]) -> str:
         )
     return "\n\n".join(blocks)
 
+
 def extract_sources(documents: list[Document]) -> list[dict[str, Any]]:
     """提取前端“查看来源/原文预览”需要的结构化来源信息。"""
 
@@ -57,6 +58,7 @@ def extract_sources(documents: list[Document]) -> list[dict[str, Any]]:
         for document in documents
     ]
 
+
 def build_source_summary(documents: list[Document]) -> str:
     """生成答案末尾的简短“参考依据”。"""
 
@@ -69,6 +71,7 @@ def build_source_summary(documents: list[Document]) -> str:
         seen.add(source)
         result.append(source)
     return "；".join(result) if result else "无"
+
 
 def build_debug_payload(
     query: str,

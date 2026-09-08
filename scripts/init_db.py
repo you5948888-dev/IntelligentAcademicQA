@@ -1,4 +1,4 @@
-﻿"""数据库初始化脚本。
+"""数据库初始化脚本。
 
 使用方法：
     python scripts/init_db.py
@@ -10,8 +10,8 @@ from pathlib import Path
 # 添加项目根目录到路径
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from app.core import ConfigFactory, LoggerFactory, DatabaseFactory
-from app.models import User, Conversation, Message, Document, Feedback
+from app.core import ConfigFactory, DatabaseFactory, LoggerFactory
+from app.models import User
 
 # 初始化日志
 LoggerFactory.initialize(log_level="INFO")
@@ -23,19 +23,19 @@ def init_database():
     # 加载配置
     config = ConfigFactory.load("config/config.yaml")
     database_url = config.get("database.url", "sqlite:///data/app.db")
-    
+
     # 确保data目录存在
     data_dir = Path("data")
     data_dir.mkdir(parents=True, exist_ok=True)
-    
+
     # 初始化数据库
     DatabaseFactory.initialize(database_url)
-    
+
     # 创建表
     DatabaseFactory.create_tables()
-    
+
     logger.info("数据库初始化完成")
-    
+
     # 创建默认管理员用户（如果不存在）
     create_default_admin()
 
@@ -45,7 +45,7 @@ def create_default_admin():
     try:
         with DatabaseFactory.session_scope() as session:
             # 检查是否已存在管理员
-            admin = session.query(User).filter(User.is_admin == True).first()
+            admin = session.query(User).filter(User.is_admin).first()
             if admin is None:
                 admin = User(
                     username="admin",

@@ -1,4 +1,4 @@
-﻿"""配置验证脚本。
+"""配置验证脚本。
 
 验证配置是否正确。"""
 
@@ -13,7 +13,7 @@ def validate_config():
     print("=" * 50)
     print("  配置验证")
     print("=" * 50)
-    
+
     checks = [
         ("配置文件", check_config_file),
         ("环境变量", check_env_file),
@@ -21,7 +21,7 @@ def validate_config():
         ("LLM配置", check_llm_config),
         ("目录结构", check_directories),
     ]
-    
+
     results = []
     for name, check_func in checks:
         try:
@@ -29,21 +29,21 @@ def validate_config():
             results.append((name, result, message))
         except Exception as e:
             results.append((name, False, str(e)))
-    
+
     print("\n" + "=" * 50)
     print("  验证结果")
     print("=" * 50)
-    
+
     passed = 0
     for name, result, message in results:
         icon = "✓" if result else "✗"
         print(f"  {icon} {name}: {message}")
         if result:
             passed += 1
-    
+
     print(f"\n  总计: {passed}/{len(results)} 通过")
     print("=" * 50)
-    
+
     if passed < len(results):
         print("\n建议：")
         print("1. 确保 .env 文件存在并配置正确")
@@ -80,7 +80,7 @@ def check_llm_config():
     env_path = Path(".env")
     if not env_path.exists():
         return False, ".env 文件不存在"
-    
+
     content = env_path.read_text()
     if "LLM_MODEL" in content:
         return True, "已配置"
@@ -91,7 +91,7 @@ def check_directories():
     """检查目录结构"""
     required = ["app", "config", "knowledge_base", "templates"]
     missing = [d for d in required if not Path(d).exists()]
-    
+
     if not missing:
         return True, "目录结构完整"
     return False, f"缺少目录: {', '.join(missing)}"

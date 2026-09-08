@@ -1,13 +1,11 @@
-﻿"""反馈API路由。"""
-
-from typing import Optional, List
-from pydantic import BaseModel, Field
+"""反馈API路由。"""
 
 from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel, Field
 
+from ..core import get_logger
 from ..services.feedback_service import FeedbackService
 from ..services.recommendation_service import RecommendationService
-from ..core import get_logger
 
 logger = get_logger(__name__)
 
@@ -16,11 +14,14 @@ router = APIRouter(prefix="/api", tags=["反馈与推荐"])
 
 class SubmitFeedbackRequest(BaseModel):
     """提交反馈请求。"""
+
     message_id: int = Field(..., description="消息ID")
-    user_id: Optional[int] = Field(None, description="用户ID")
-    rating: Optional[int] = Field(None, ge=1, le=5, description="评分（1-5）")
-    comment: Optional[str] = Field(None, max_length=1000, description="评论")
-    feedback_type: str = Field("rating", pattern="^(rating|correction|suggestion)$", description="反馈类型")
+    user_id: int | None = Field(None, description="用户ID")
+    rating: int | None = Field(None, ge=1, le=5, description="评分（1-5）")
+    comment: str | None = Field(None, max_length=1000, description="评论")
+    feedback_type: str = Field(
+        "rating", pattern="^(rating|correction|suggestion)$", description="反馈类型"
+    )
 
 
 @router.post("/feedbacks", summary="提交反馈")
@@ -37,7 +38,7 @@ async def submit_feedback(request: SubmitFeedbackRequest):
         return {"status": "success", "data": feedback}
     except Exception as e:
         logger.error(f"提交反馈失败: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 @router.get("/feedbacks/statistics", summary="获取反馈统计")
@@ -48,7 +49,7 @@ async def get_feedback_statistics():
         return {"status": "success", "data": stats}
     except Exception as e:
         logger.error(f"获取反馈统计失败: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 @router.get("/feedbacks/recent", summary="获取最近反馈")
@@ -62,12 +63,12 @@ async def get_recent_feedbacks(
         return {"status": "success", "data": feedbacks}
     except Exception as e:
         logger.error(f"获取反馈列表失败: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 @router.get("/recommendations", summary="获取问题推荐")
 async def get_recommendations(
-    conversation_id: Optional[int] = Query(None, description="对话ID"),
+    conversation_id: int | None = Query(None, description="对话ID"),
     limit: int = Query(5, ge=1, le=10, description="推荐数量"),
 ):
     """获取问题推荐。"""
@@ -79,7 +80,7 @@ async def get_recommendations(
         return {"status": "success", "data": recommendations}
     except Exception as e:
         logger.error(f"获取推荐失败: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 @router.get("/recommendations/similar", summary="获取相似问题")
@@ -96,4 +97,4 @@ async def get_similar_questions(
         return {"status": "success", "data": similar}
     except Exception as e:
         logger.error(f"获取相似问题失败: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e

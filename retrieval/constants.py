@@ -1,6 +1,5 @@
 from pathlib import Path
 
-
 BASE_DIR = Path(__file__).resolve().parent.parent
 RERANKER_MODEL_DIR = BASE_DIR / "bge-reranker-base"
 VECTORSTORE_DIR = BASE_DIR / "vectorstore"
@@ -45,7 +44,18 @@ MAJOR_KEYWORD_MAP = {
     "汉语国际教育": "汉语国际教育专业培养方案",
 }
 
-COMMON_KEYWORDS = ["学生手册", "奖学金", "助学金", "学籍", "休学", "退学", "转专业", "辅修", "处分", "请假"]
+COMMON_KEYWORDS = [
+    "学生手册",
+    "奖学金",
+    "助学金",
+    "学籍",
+    "休学",
+    "退学",
+    "转专业",
+    "辅修",
+    "处分",
+    "请假",
+]
 ZHUANSHENGBEN_KEYWORDS = ["专升本", "升本"]
 UPLOAD_KEYWORDS = ["上传", "文件", "文档", "附件", "材料", "这份文档", "这份材料"]
 COMPARISON_KEYWORDS = ["对比", "区别", "相比", "哪个", "差异", "比较"]
@@ -58,5 +68,3 @@ INTENT_LABELS = {
     "uploaded_doc_qa": "针对用户上传文档的问答",
     "general_qa": "其他综合问答",
 }
-
-
