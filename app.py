@@ -318,7 +318,9 @@ def generate_cache_metrics(cache_stats: dict) -> str:
     for layer, stats in cache_stats.items():
         lines.append(f'retrieval_cache_hits_total{{layer="{layer}"}} {stats.get("hits", 0)}')
         lines.append(f'retrieval_cache_misses_total{{layer="{layer}"}} {stats.get("misses", 0)}')
-        lines.append(f'retrieval_cache_disk_hits_total{{layer="{layer}"}} {stats.get("disk_hits", 0)}')
+        lines.append(
+            f'retrieval_cache_disk_hits_total{{layer="{layer}"}} {stats.get("disk_hits", 0)}'
+        )
         lines.append(f'retrieval_cache_hit_rate{{layer="{layer}"}} {stats.get("hit_rate", 0.0)}')
         lines.append(f'retrieval_cache_items{{layer="{layer}"}} {stats.get("memory_items", 0)}')
     return "\n".join(lines) + "\n"
@@ -332,7 +334,9 @@ async def metrics():
     以及本入口各层检索缓存的命中率统计。
     """
 
-    body = get_metrics() + b"\n" + generate_cache_metrics(get_retrieval_cache_stats()).encode("utf-8")
+    body = (
+        get_metrics() + b"\n" + generate_cache_metrics(get_retrieval_cache_stats()).encode("utf-8")
+    )
     return Response(
         content=body,
         media_type=get_metrics_content_type(),
