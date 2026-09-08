@@ -79,8 +79,8 @@ class LogAnalyzer:
 
     def _parse_line(self, line: str) -> LogEntry | None:
         """解析日志行。"""
-        # 简化的日志解析
-        pattern = r"(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) \[(\w+)\] (\w+): (.+)"
+        # 日志器/模块名（如 app.handler）含点号，必须用 [\\w.]+ 才能匹配真实日志。
+        pattern = r"(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) \[(\w+)\] ([\w.]+): (.+)"
         match = re.match(pattern, line)
 
         if match:
