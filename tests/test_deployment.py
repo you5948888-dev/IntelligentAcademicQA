@@ -96,6 +96,13 @@ def test_chat_stream_validation():
     assert resp.status_code == 400
 
 
+def test_chat_stream_query_length_limit():
+    """超长问题应被拒（400），防止超长输入耗尽检索/生成资源。"""
+    resp = client.post("/chat/stream", json={"query": "长" * 513, "conversation_id": 1})
+    assert resp.status_code == 400
+    assert "512" in resp.text  # 错误信息包含长度上限说明
+
+
 def test_system_cache_stats():
     resp = client.get("/system/cache/stats")
     assert resp.status_code == 200

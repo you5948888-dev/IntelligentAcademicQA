@@ -190,6 +190,8 @@ async def stream_response(payload: ChatRequest):
     query = payload.query.strip()
     if not query:
         raise HTTPException(status_code=400, detail="问题不能为空")
+    if len(query) > 512:
+        raise HTTPException(status_code=400, detail="问题过长，请控制在512字以内")
 
     options = (
         payload.options.model_dump()
