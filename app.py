@@ -13,11 +13,12 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import uvicorn
-from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi import FastAPI, File, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from app.monitoring.prometheus import get_metrics, get_metrics_content_type
 from indexing import (
     SUPPORTED_EXTENSIONS,
     ensure_directories,
@@ -28,6 +29,9 @@ from rag_eval_cache import chat_history, invoke_rag
 from retrieve import get_retrieval_cache_stats, reset_retrieval_caches
 from source_preview_service import load_source_preview_payload
 from upload_service import build_upload_path
+
+# 预警：app 包是独立命名空间（app/__init__.py 为空），导入其监控模块不会触发
+# 整棵 app/langchain 依赖树，确保部署入口保持轻量。
 
 BASE_DIR = Path(__file__).resolve().parent
 TEMPLATE_DIR = BASE_DIR / "templates"
@@ -254,6 +258,19 @@ async def health_check():
             "app": "Intelligent Academic Q&A System",
             "uptime_heuristic": "running",
         }
+    )
+
+
+@app.get("/metrics")
+async def metrics():
+    """Prometheus 指标端点（文本格式），供 prometheus 抓取。
+
+    复用 app/monitoring/prometheus.py 定义的请求/LLM/检索/工具等指标。
+    """
+
+    return Response(
+        content=get_metrics(),
+        media_type=get_metrics_content_type(),
     )
 
 
