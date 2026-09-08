@@ -10,7 +10,8 @@ import time
 from collections import defaultdict
 from typing import Dict, Tuple
 
-from fastapi import HTTPException, Request, status
+from fastapi import Request, status
+from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from ..core import get_config, get_logger
@@ -147,9 +148,11 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
 
         if not allowed:
             logger.warning(f"限流触发: {key}, path={path}")
-            raise HTTPException(
+            # 直接返回 429 响应：在 BaseHTTPMiddleware.dispatch 内抛 HTTPException 会逃逸到
+            # ServerErrorMiddleware 变成 500 并丢失限流响应头，因此改为显式构造回复。
+            return JSONResponse(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail="请求过于频繁，请稍后重试",
+                content={"status": "error", "message": "请求过于频繁，请稍后重试"},
                 headers={
                     "X-RateLimit-Limit": str(info["limit"]),
                     "X-RateLimit-Remaining": str(info["remaining"]),
