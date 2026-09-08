@@ -9,7 +9,9 @@
 
 import os
 import time
+import uuid
 from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from pathlib import Path
 
 import uvicorn
@@ -32,6 +34,9 @@ from source_preview_service import load_source_preview_payload
 from upload_service import build_upload_path
 
 logger = get_logger("rag.api")
+
+# 当前请求的关联 ID（ContextVar），供同一请求内日志/异常关联排障；响应头 X-Request-Id 透出。
+_request_id_var: ContextVar[str] = ContextVar("rag_request_id", default="")
 
 # 预警：app 包是独立命名空间（app/__init__.py 为空），导入其监控模块不会触发
 # 整棵 app/langchain 依赖树，确保部署入口保持轻量。
@@ -101,6 +106,8 @@ class RequestMetricsMiddleware:
         status = 500
         path = scope.get("path", "")
         method = scope.get("method", "")
+        request_id = uuid.uuid4().hex[:16]
+        rid_token = _request_id_var.set(request_id)
 
         # 业界标准安全响应头（跨 API 与页面统一注入）。
         # 注意不含 Content-Security-Policy：模板页含内联 <style>/<script> 与外链 CDN，
@@ -113,6 +120,7 @@ class RequestMetricsMiddleware:
             (b"cross-origin-opener-policy", b"same-origin"),
             (b"cross-origin-resource-policy", b"same-origin"),
             (b"x-permitted-cross-domain-policies", b"none"),
+            (b"x-request-id", request_id.encode()),
         ]
 
         async def wrapped_send(message):
@@ -127,8 +135,10 @@ class RequestMetricsMiddleware:
         try:
             await self.app(scope, receive, wrapped_send)
         except Exception:
-            track_request(method, path, 500, time.time() - start)
+            track_request(method, path, status, time.time() - start)
             raise
+        finally:
+            _request_id_var.reset(rid_token)
 
 
 app.add_middleware(RequestMetricsMiddleware)
@@ -151,7 +161,8 @@ async def http_exception_handler(_: Request, exc: HTTPException):
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request: Request, exc: Exception):
     # 未处理异常：详情只进日志（已脱敏），响应返回通用提示，避免泄露内部路径/报错。
-    logger.exception("未捕获异常: %s %s", request.method, request.url.path)
+    rid = _request_id_var.get()
+    logger.exception("未捕获异常 request_id=%s %s %s", rid, request.method, request.url.path)
     return error_json("服务器内部错误，请稍后重试或联系管理员", status_code=500)
 
 

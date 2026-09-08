@@ -57,6 +57,14 @@ def test_security_headers_injected():
     )  # 全局 CSP 会破坏页面内联脚本，须走 per-page 方案
 
 
+def test_request_id_header_present():
+    """每条请求响应都带 X-Request-Id，便于请求级日志关联与端到端排障。"""
+    rid1 = client.get("/health").headers.get("x-request-id", "")
+    rid2 = client.get("/health").headers.get("x-request-id", "")
+    assert rid1 and len(rid1) == 16 and rid1.isalnum()  # uuid4().hex[:16]
+    assert rid1 != rid2  # 两次请求应不同，能唯一关联
+
+
 def test_debug_page():
     resp = client.get("/debug")
     assert resp.status_code == 200
