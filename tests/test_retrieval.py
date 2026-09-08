@@ -245,5 +245,27 @@ def test_common_keywords_cover_exam_policy():
     assert flt == {"college": {"$eq": "全校通用"}}, flt
 
 
+def test_extract_major_filter_branches():
+    """专业/全校/上传/专升本各分支的检索范围定向正确（无模型，纯规则）。"""
+    from retrieval.intent import extract_major_filter
+
+    # 专升本优先于专业词：即使同时出现“专升本 + 计算机”。
+    assert extract_major_filter("专升本的计算机专业课程") == {"college": {"$eq": "专升本"}}
+    # 全校通用事务词（缓考/奖学金）。
+    assert extract_major_filter("缓考怎么申请") == {"college": {"$eq": "全校通用"}}
+    assert extract_major_filter("奖学金的评定标准") == {"college": {"$eq": "全校通用"}}
+    # 专业词按最长匹配：计算机科学与技术 优先于 计算机。
+    assert extract_major_filter("计算机科学与技术的培养方案") == {
+        "major": {"$eq": "计算机科学与技术专业培养方案"}
+    }
+    assert extract_major_filter("人工智能毕业学分要求") == {
+        "major": {"$eq": "人工智能专业培养方案"}
+    }
+    # 上传文件关键词。
+    assert extract_major_filter("我上传的文件里有相关内容") == {"college": {"$eq": "用户上传"}}
+    # 无任何关键词 → 不限范围。
+    assert extract_major_filter("你好") is None
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
