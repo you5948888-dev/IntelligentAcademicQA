@@ -7,6 +7,7 @@
 - 文本摘要
 """
 
+import ast
 import re
 from typing import List
 
@@ -17,10 +18,37 @@ logger = get_logger(__name__)
 
 
 class CalculatorTool(BaseTool):
-    """计算器工具。"""
+    """计算器工具。
+
+    安全说明：即便把 eval 的内建函数清空为 {__builtins__: {}}，仍可通过属性链
+    （如 `().__class__`）逃逸到达危险对象。因此在执行前用 AST 静态校验表达式：
+    拒绝任何属性访问（ast.Attribute）、以及不在白名单内的名字（ast.Name），从而
+    保证 `eval` 只可能看到纯算术/白名单函数，杜绝注入。
+    """
 
     name = "calculator"
     description = "执行数学计算，支持基本运算和常用数学函数"
+
+    # eval 白名单中暴露给表达式的名字（与 safe_dict 的 key 对齐）。
+    ALLOWED_NAMES = frozenset(
+        {
+            "abs",
+            "round",
+            "int",
+            "float",
+            "pow",
+            "sum",
+            "max",
+            "min",
+            "sqrt",
+            "sin",
+            "cos",
+            "tan",
+            "log",
+            "pi",
+            "e",
+        }
+    )
 
     def get_parameters(self) -> List[ToolParameter]:
         return [
@@ -31,6 +59,19 @@ class CalculatorTool(BaseTool):
                 required=True,
             ),
         ]
+
+    def _is_safe_expression(self, expression: str) -> bool:
+        """AST 静态校验：无属性访问、无未授权名字、可解析为单一表达式。"""
+        try:
+            tree = ast.parse(expression, mode="eval")
+        except SyntaxError:
+            return False
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Attribute):
+                return False
+            if isinstance(node, ast.Name) and node.id not in self.ALLOWED_NAMES:
+                return False
+        return True
 
     def execute(self, **kwargs) -> str:
         """执行计算。"""
@@ -60,6 +101,9 @@ class CalculatorTool(BaseTool):
             expression = (
                 expression.replace("×", "*").replace("÷", "/").replace("（", "(").replace("）", ")")
             )
+
+            if not self._is_safe_expression(expression):
+                return "计算失败: 表达式包含不被允许的访问"
 
             result = eval(expression, {"__builtins__": {}}, safe_dict)
             return f"计算结果: {expression} = {result}"
