@@ -31,16 +31,16 @@ def rephrase_query(input_data: dict[str, Any], llm: Tongyi) -> str:
 
 用户问题：{query}"""
     )
-    chain = (
-        {
-            "history": lambda x: format_history(x.get("history", [])),
-            "query": lambda x: x.get("query", ""),
-        }
-        | prompt
-        | llm
-        | StrOutputParser()
-    )
     try:
+        chain = (
+            {
+                "history": lambda x: format_history(x.get("history", [])),
+                "query": lambda x: x.get("query", ""),
+            }
+            | prompt
+            | llm
+            | StrOutputParser()
+        )
         return normalize_query(chain.invoke(input_data))
     except Exception as exc:
         print(f"[rephrase fallback] {exc}")
@@ -91,8 +91,8 @@ def generate_multi_queries(query: str, llm: Tongyi | None, enable_multi_query: b
 
 用户问题：{query}"""
         )
-        chain = prompt | llm | StrOutputParser()
         try:
+            chain = prompt | llm | StrOutputParser()
             result = chain.invoke({"query": query})
             for line in result.splitlines():
                 candidate = normalize_query(line.lstrip("-1234567890. "))
@@ -133,9 +133,8 @@ def generate_hyde_document(query: str, llm: Tongyi | None, enable_hyde: bool) ->
 
 用户问题：{query}"""
     )
-    chain = prompt | llm | StrOutputParser()
-
     try:
+        chain = prompt | llm | StrOutputParser()
         return normalize_query(chain.invoke({"query": query}))
     except Exception as exc:
         print(f"[HyDE fallback] {exc}")

@@ -217,15 +217,14 @@ def retrieve_documents(
 
     sources = extract_sources(retrieved_documents)
     debug_payload = build_debug_payload(
+        query=input_data.get("query", ""),
         rewritten_query=rewritten_query,
         intent_info=intent_info,
-        query_hints=query_hints,
+        where_filter=where_filter,
         queries_used=queries_used,
         hyde_text=hyde_text,
-        debug_candidates=debug_candidates,
-        retrieved_documents=retrieved_documents,
-        timer=timer,
-        options=options,
+        search_type=search_type,
+        top_candidates=debug_candidates,
     )
 
     return {
@@ -261,12 +260,23 @@ def get_rag_chain(retrieve_result: dict[str, Any], llm=None):
         llm = get_llm()
 
     prompt = build_rag_prompt()
-    chain = prompt | llm | StrOutputParser()
+    # llm 可能是 langchain Runnable（ChatOpenAI 等），也可能是 openai 原生 client。
+    # 只有 Runnable 才能用 LCEL 管道；非 Runnable 时不在装配期抛错，而是把失败推迟到
+    # 调用期，交由 invoke_rag 的 fallback 接管，保证整条流式协议仍能完整输出。
+    try:
+        chain = prompt | llm | StrOutputParser()
+    except Exception:
+        chain = None
+
+    def _make_chain():
+        if chain is not None:
+            return chain
+        raise ValueError("LLM 不是 langchain Runnable，生成链路不可用（由上层 fallback 接管）。")
 
     def _invoke(input_data: dict[str, Any]) -> str:
         context = format_docs(retrieve_result["documents"])
         history = format_history(input_data.get("history", []))
-        return chain.invoke(
+        return _make_chain().invoke(
             {
                 "context": context,
                 "history": history,

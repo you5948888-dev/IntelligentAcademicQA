@@ -198,5 +198,38 @@ def test_extract_sources_deduplicates_same_location():
     assert sources[0]["snippet"].startswith("第一块内容")
 
 
+def test_enhancements_fallback_on_non_runnable_llm():
+    """检索增强阶段在 LLM 不是 langchain Runnable 时优雅回退，而不是让整条检索崩掉。
+
+    覆盖本机曾出现的真实缺陷：LCEL 装配（prompt | llm）放在 try 之外，一旦拿到
+    非 Runnable 的 llm 对象（如 openai 原生 client），改写/意图/Multi-Query/HyDE
+    就会直接抛错，使整站问答在特定模型配置下崩溃。
+    """
+    from retrieval.intent import classify_intent_cached
+    from retrieval.query_expansion import (
+        generate_hyde_document_cached,
+        generate_multi_queries_cached,
+        rephrase_query_cached,
+    )
+
+    bogus = object()  # 非 langchain Runnable
+    query = "非运行可用的回归测试问题"
+
+    # 问题改写回退到原问题。
+    rewritten = rephrase_query_cached({"query": query, "history": []}, bogus)
+    assert rewritten == query
+
+    # Multi-Query 保留规则扩展的查询，不依赖 LLM 补充。
+    queries = generate_multi_queries_cached(query, bogus, True)
+    assert query in queries, queries
+
+    # HyDE 在模型不可用时返回 None（关闭向量增强）。
+    assert generate_hyde_document_cached(query, bogus, True) is None
+
+    # 意图识别回退到规则分类。
+    intent = classify_intent_cached(query, bogus)
+    assert intent and "retrieval_focus" in intent
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

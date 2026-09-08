@@ -180,9 +180,8 @@ def classify_intent_with_llm(query: str, llm: Tongyi | None) -> dict[str, Any] |
 
 用户问题：{query}"""
     )
-    chain = prompt | llm | StrOutputParser()
-
     try:
+        chain = prompt | llm | StrOutputParser()
         parsed = extract_json_block(chain.invoke({"query": query}))
         if not parsed:
             return None
