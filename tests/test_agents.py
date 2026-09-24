@@ -75,5 +75,7 @@ def test_get_routing_info_shape():
     assert isinstance(info["complexity"], float)
 
 
-def test_get_enabled_agents_default():
+def test_get_enabled_agents_default(monkeypatch):
+    # 显式桩注入：无 multi_agent 配置时默认只启用 qa，避免受真实 config.yaml 影响。
+    monkeypatch.setattr(router_module, "get_config", lambda *a, **k: {})
     assert AgentRouter.get_enabled_agents() == ["qa"]
