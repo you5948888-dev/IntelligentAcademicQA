@@ -2,16 +2,19 @@
 
 实现多智能体协作：
 - 任务分解
-- 并行执行
+- 依赖驱动的分层并行执行
 - 结果聚合
 """
 
 import asyncio
-from dataclasses import dataclass
+import inspect
+import uuid
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Callable, Dict, List
 
 from ..core import get_logger
+from .base_agent import AgentRole
 
 logger = get_logger(__name__)
 
@@ -23,6 +26,11 @@ class TaskStatus(StrEnum):
     RUNNING = "running"
     COMPLETED = "completed"
     FAILED = "failed"
+
+
+def _new_id() -> str:
+    """生成子任务 ID。"""
+    return f"task_{uuid.uuid4().hex[:8]}"
 
 
 @dataclass
@@ -45,11 +53,7 @@ class TaskPlan:
     id: str
     description: str
     subtasks: List[SubTask]
-    dependencies: Dict[str, List[str]] = None  # task_id -> [dependency_ids]
-
-    def __post_init__(self):
-        if self.dependencies is None:
-            self.dependencies = {}
+    dependencies: Dict[str, List[str]] = field(default_factory=dict)  # task_id -> [dependency_ids]
 
 
 class TaskPlanner:
@@ -71,8 +75,6 @@ class TaskPlanner:
         Returns:
             任务计划
         """
-        import uuid
-
         plan_id = f"plan_{uuid.uuid4().hex[:8]}"
 
         # 分析任务类型
@@ -107,67 +109,63 @@ class TaskPlanner:
             return "qa"
 
     def _generate_subtasks(self, task_type: str, description: str) -> List[SubTask]:
-        """生成子任务。"""
-        import uuid
-
-        subtasks = []
+        """生成子任务（agent_type 必须是合法的 AgentRole 取值）。"""
+        retrieve = SubTask(
+            id=_new_id(),
+            name="检索信息",
+            agent_type=AgentRole.QA.value,
+            input_data={"query": description, "stage": "retrieve"},
+        )
 
         if task_type == "comparison":
-            # 对比任务：检索 + 分析 + 生成
-            subtasks = [
+            # 对比任务：检索 → 对比分析 → 生成答案
+            return [
+                retrieve,
                 SubTask(
-                    id=f"task_{uuid.uuid4().hex[:8]}",
-                    name="检索信息",
-                    agent_type="qa",
-                    input_data={"query": description},
-                ),
-                SubTask(
-                    id=f"task_{uuid.uuid4().hex[:8]}",
+                    id=_new_id(),
                     name="分析对比",
-                    agent_type="analyzer",
-                    input_data={"type": "comparison"},
+                    agent_type=AgentRole.DOC_ANALYZER.value,
+                    input_data={"type": "comparison", "query": description},
                 ),
                 SubTask(
-                    id=f"task_{uuid.uuid4().hex[:8]}",
+                    id=_new_id(),
                     name="生成答案",
-                    agent_type="qa",
-                    input_data={"type": "generate"},
-                ),
-            ]
-        elif task_type == "recommendation":
-            # 推荐任务：检索 + 推荐
-            subtasks = [
-                SubTask(
-                    id=f"task_{uuid.uuid4().hex[:8]}",
-                    name="检索信息",
-                    agent_type="qa",
-                    input_data={"query": description},
-                ),
-                SubTask(
-                    id=f"task_{uuid.uuid4().hex[:8]}",
-                    name="生成推荐",
-                    agent_type="recommender",
-                    input_data={"type": "recommend"},
-                ),
-            ]
-        else:
-            # 默认：单任务
-            subtasks = [
-                SubTask(
-                    id=f"task_{uuid.uuid4().hex[:8]}",
-                    name="回答问题",
-                    agent_type="qa",
-                    input_data={"query": description},
+                    agent_type=AgentRole.QA.value,
+                    input_data={"query": description, "stage": "generate"},
                 ),
             ]
 
-        return subtasks
+        if task_type in ("summarization", "analysis"):
+            # 摘要/分析任务：检索 → 文档分析
+            return [
+                retrieve,
+                SubTask(
+                    id=_new_id(),
+                    name="文档分析",
+                    agent_type=AgentRole.DOC_ANALYZER.value,
+                    input_data={"type": task_type, "query": description},
+                ),
+            ]
+
+        if task_type == "recommendation":
+            # 推荐任务：检索 → 生成推荐
+            return [
+                retrieve,
+                SubTask(
+                    id=_new_id(),
+                    name="生成推荐",
+                    agent_type=AgentRole.RECOMMENDER.value,
+                    input_data={"type": "recommend", "query": description},
+                ),
+            ]
+
+        # 默认：单任务
+        return [retrieve]
 
     def _generate_dependencies(self, subtasks: List[SubTask]) -> Dict[str, List[str]]:
-        """生成依赖关系。"""
+        """生成依赖关系（线性流水线）。"""
         dependencies = {}
 
-        # 简单的线性依赖
         for i in range(1, len(subtasks)):
             dependencies[subtasks[i].id] = [subtasks[i - 1].id]
 
@@ -177,7 +175,7 @@ class TaskPlanner:
 class ParallelExecutor:
     """并行执行器。
 
-    支持并行执行多个子任务。
+    按依赖分层：同一层内的子任务并发执行，层与层之间串行。
     """
 
     def __init__(self):
@@ -193,26 +191,27 @@ class ParallelExecutor:
 
         Args:
             plan: 任务计划
-            agent_factory: 智能体工厂函数
+            agent_factory: 智能体工厂函数，签名 (agent_type) -> BaseAgent
 
         Returns:
             执行结果
         """
         self.logger.info(f"执行任务计划: {plan.id}")
 
-        results = {}
+        results: Dict[str, Any] = {}
+        by_id = {task.id: task for task in plan.subtasks}
 
-        # 按拓扑排序执行
-        execution_order = self._topological_sort(plan)
+        for batch in self._topological_sort(plan):
+            # 同一批次无相互依赖，可并行执行
+            tasks = [
+                self._execute_task(
+                    by_id[task_id],
+                    agent_factory,
+                    {dep: results.get(dep) for dep in plan.dependencies.get(task_id, [])},
+                )
+                for task_id in batch
+            ]
 
-        for batch in execution_order:
-            # 同一批次可以并行执行
-            tasks = []
-            for task_id in batch:
-                task = next(t for t in plan.subtasks if t.id == task_id)
-                tasks.append(self._execute_task(task, agent_factory, results))
-
-            # 并行执行
             batch_results = await asyncio.gather(*tasks, return_exceptions=True)
 
             # 收集结果
@@ -224,30 +223,42 @@ class ParallelExecutor:
                     results[task_id] = result
 
         # 聚合结果
-        final_result = self._aggregate_results(plan, results)
-
-        return final_result
+        return self._aggregate_results(plan, results)
 
     async def _execute_task(
         self,
         task: SubTask,
         agent_factory: Callable,
-        previous_results: Dict[str, Any],
+        dependency_results: Dict[str, Any],
     ) -> Any:
-        """执行单个任务。"""
+        """执行单个任务。
+
+        仅注入该任务声明的依赖结果；依赖失败时跳过执行，避免基于坏数据继续推理。
+        """
         self.logger.info(f"执行任务: {task.name}")
+
+        failed_deps = [
+            dep_id
+            for dep_id, dep_result in dependency_results.items()
+            if isinstance(dep_result, dict) and dep_result.get("status") == "error"
+        ]
+        if failed_deps:
+            task.status = TaskStatus.FAILED
+            task.error = f"依赖任务失败: {', '.join(failed_deps)}"
+            self.logger.warning(f"跳过任务: {task.name}, {task.error}")
+            return {"status": "error", "error": task.error}
 
         task.status = TaskStatus.RUNNING
 
         try:
-            # 获取依赖结果
-            dependency_results = {}
-            for dep_id in previous_results:
-                dependency_results[dep_id] = previous_results[dep_id]
+            payload = dict(task.input_data)
+            payload["dependency_results"] = dependency_results
 
-            # 执行任务
             agent = agent_factory(task.agent_type)
-            result = await agent.process(task.input_data, dependency_results)
+            result = agent.process(payload)
+            # 兼容同步 / 异步智能体
+            if inspect.isawaitable(result):
+                result = await result
 
             task.status = TaskStatus.COMPLETED
             task.result = result
@@ -259,42 +270,95 @@ class ParallelExecutor:
             raise
 
     def _topological_sort(self, plan: TaskPlan) -> List[List[str]]:
-        """拓扑排序，返回可并行执行的批次。"""
-        # 简化实现：返回单个批次
-        return [[task.id for task in plan.subtasks]]
+        """Kahn 拓扑排序，返回可并行执行的批次。
+
+        Raises:
+            ValueError: 依赖图中存在环。
+        """
+        task_ids = [task.id for task in plan.subtasks]
+        known = set(task_ids)
+        # 忽略指向未知任务的悬空依赖，避免编排被脏数据卡死。
+        deps = {
+            task_id: [d for d in plan.dependencies.get(task_id, []) if d in known]
+            for task_id in task_ids
+        }
+
+        dependents: Dict[str, List[str]] = {task_id: [] for task_id in task_ids}
+        indegree: Dict[str, int] = {}
+        for task_id in task_ids:
+            indegree[task_id] = len(deps[task_id])
+            for dep in deps[task_id]:
+                dependents[dep].append(task_id)
+
+        batches: List[List[str]] = []
+        ready = [task_id for task_id in task_ids if indegree[task_id] == 0]
+        resolved = 0
+
+        while ready:
+            batches.append(list(ready))
+            next_ready = []
+            for task_id in ready:
+                resolved += 1
+                for child in dependents[task_id]:
+                    indegree[child] -= 1
+                    if indegree[child] == 0:
+                        next_ready.append(child)
+            ready = next_ready
+
+        if resolved != len(task_ids):
+            raise ValueError("任务依赖存在环，无法编排执行")
+
+        return batches
 
     def _aggregate_results(self, plan: TaskPlan, results: Dict[str, Any]) -> Dict[str, Any]:
-        """聚合结果。"""
-        # 取最后一个任务的结果作为最终结果
-        last_task = plan.subtasks[-1]
-        final_result = results.get(last_task.id, {})
+        """聚合结果：取汇聚节点（无后继任务）作为整条链路的最终产出。"""
+        if not plan.subtasks:
+            return {
+                "plan_id": plan.id,
+                "description": plan.description,
+                "final_task": None,
+                "final_result": None,
+                "all_results": results,
+            }
+
+        has_dependent = set()
+        for dep_ids in plan.dependencies.values():
+            has_dependent.update(dep_ids)
+
+        sinks = [task.id for task in plan.subtasks if task.id not in has_dependent]
+        final_task_id = sinks[-1] if sinks else plan.subtasks[-1].id
 
         return {
             "plan_id": plan.id,
             "description": plan.description,
-            "final_result": final_result,
+            "final_task": final_task_id,
+            "final_result": results.get(final_task_id),
             "all_results": results,
         }
 
 
-class AgentCoordinator:
-    """智能体协调器。
+class TaskOrchestrator:
+    """任务编排器。
 
-    协调多个智能体协作完成任务。
+    协调多个智能体按依赖图协作完成任务。
+
+    使用示例：
+        orchestrator = TaskOrchestrator()
+        result = await orchestrator.orchestrate("对比人工智能和计算机专业", agent_factory)
     """
 
     def __init__(self):
-        """初始化协调器。"""
+        """初始化编排器。"""
         self.planner = TaskPlanner()
         self.executor = ParallelExecutor()
-        self.logger = get_logger("agent.coordinator")
+        self.logger = get_logger("agent.orchestrator")
 
-    async def coordinate(
+    async def orchestrate(
         self,
         task_description: str,
         agent_factory: Callable,
     ) -> Dict[str, Any]:
-        """协调任务执行。
+        """编排任务执行。
 
         Args:
             task_description: 任务描述
@@ -303,7 +367,7 @@ class AgentCoordinator:
         Returns:
             执行结果
         """
-        self.logger.info(f"协调任务: {task_description[:50]}...")
+        self.logger.info(f"编排任务: {task_description[:50]}...")
 
         # 1. 规划任务
         plan = self.planner.plan(task_description)
@@ -316,10 +380,10 @@ class AgentCoordinator:
 
 
 # 便捷函数
-async def coordinate_agents(
+async def orchestrate_agents(
     task_description: str,
     agent_factory: Callable,
 ) -> Dict[str, Any]:
-    """协调智能体执行任务。"""
-    coordinator = AgentCoordinator()
-    return await coordinator.coordinate(task_description, agent_factory)
+    """编排智能体执行任务。"""
+    orchestrator = TaskOrchestrator()
+    return await orchestrator.orchestrate(task_description, agent_factory)

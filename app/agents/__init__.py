@@ -6,9 +6,10 @@
 - 文档分析智能体（DocAnalyzerAgent）
 - 推荐智能体（RecommenderAgent）
 - 审核智能体（ReviewerAgent）
-- 智能体协调器（AgentCoordinator）
+- 智能体协调器（AgentCoordinator）：路由 + 顺序协作
 - 智能体路由器（AgentRouter）
 - Function Calling智能体（FunctionCallingAgent）
+- 任务编排器（TaskOrchestrator）：依赖图分层并行编排
 """
 
 from .base_agent import (
@@ -18,6 +19,15 @@ from .base_agent import (
     QAAgent,
     RecommenderAgent,
     ReviewerAgent,
+)
+from .collaboration import (
+    ParallelExecutor,
+    SubTask,
+    TaskOrchestrator,
+    TaskPlan,
+    TaskPlanner,
+    TaskStatus,
+    orchestrate_agents,
 )
 from .coordinator import AgentCoordinator, get_coordinator
 from .function_calling_agent import FunctionCallingAgent, run_function_calling_agent
@@ -35,4 +45,11 @@ __all__ = [
     "AgentRouter",
     "FunctionCallingAgent",
     "run_function_calling_agent",
+    "TaskOrchestrator",
+    "TaskPlanner",
+    "ParallelExecutor",
+    "TaskPlan",
+    "SubTask",
+    "TaskStatus",
+    "orchestrate_agents",
 ]
