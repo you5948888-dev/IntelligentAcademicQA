@@ -67,9 +67,9 @@ def test_apply_program_scope_default_excludes_zhuanshengben():
     """普通本科默认排除专升本学制材料，避免同名专业串库。"""
     assert apply_program_scope_filter("你好", None) == {"college": {"$ne": "专升本"}}
     # 与已有的专业过滤叠加。
-    merged = apply_program_scope_filter("人工智能学分", {"major": {"$eq": "人工智能专业培养方案"}})
+    merged = apply_program_scope_filter("人工智能学分", {"major": {"$eq": "人工智能"}})
     assert merged["$and"] == [
-        {"major": {"$eq": "人工智能专业培养方案"}},
+        {"major": {"$eq": "人工智能"}},
         {"college": {"$ne": "专升本"}},
     ]
 

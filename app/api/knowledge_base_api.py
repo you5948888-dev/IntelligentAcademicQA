@@ -124,6 +124,52 @@ async def get_document(doc_id: int):
     return {"status": "success", "data": document}
 
 
+@router.put("/documents/{doc_id}", summary="更新文档")
+async def update_document(
+    doc_id: int,
+    file: UploadFile | None = File(None, description="替换用的新文件（可选）"),
+    doc_type: str | None = Form(None, description="文档类型"),
+    student_level: str | None = Form(None, description="学生层次"),
+    college: str | None = Form(None, description="学院"),
+    major: str | None = Form(None, description="专业"),
+    tags: str | None = Form(None, description="标签，逗号分隔"),
+):
+    """更新文档元数据或替换文件内容（替换文件会创建新版本并重建该文档的向量）。"""
+    file_content: bytes | None = None
+    filename: str | None = None
+
+    if file is not None and file.filename:
+        filename = file.filename
+        file_ext = Path(filename).suffix.lower()
+        if file_ext not in SUPPORTED_EXTENSIONS:
+            raise HTTPException(status_code=400, detail=f"不支持的文件类型: {file_ext or '未知'}")
+
+        file_content = await file.read()
+        if len(file_content) > MAX_UPLOAD_SIZE_MB * 1024 * 1024:
+            raise HTTPException(
+                status_code=413,
+                detail=f"文件过大，单个文件不能超过 {MAX_UPLOAD_SIZE_MB}MB",
+            )
+
+    metadata = DocumentMetadata(
+        doc_type=doc_type or "other",
+        student_level=student_level or "all",
+        college=college,
+        major=major,
+        tags=[tag.strip() for tag in (tags or "").split(",") if tag.strip()],
+    )
+
+    # 重新解析与 embedding 同样是 CPU 密集操作，放线程池避免阻塞事件循环
+    result = await asyncio.to_thread(
+        KnowledgeBaseService.update_document,
+        doc_id=doc_id,
+        file_content=file_content,
+        filename=filename,
+        metadata=metadata,
+    )
+    return {"status": "success", "data": result}
+
+
 @router.delete("/documents/{doc_id}", summary="删除文档")
 async def delete_document(doc_id: int):
     """删除文档（同时清理向量库中对应的切块）"""

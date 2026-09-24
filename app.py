@@ -7,6 +7,7 @@
 - 溯源与运维：`/source/preview` 查看原文，`/system/cache/*` 查看或清空检索缓存。
 """
 
+import asyncio
 import os
 import time
 import uuid
@@ -25,13 +26,10 @@ from app.monitoring.prometheus import get_metrics, get_metrics_content_type, tra
 from indexing import (
     SUPPORTED_EXTENSIONS,
     ensure_directories,
-    ingest_uploaded_files,
-    rebuild_vectorstore,
 )
 from rag_eval_cache import chat_history, invoke_rag
 from retrieve import get_retrieval_cache_stats, reset_retrieval_caches
 from source_preview_service import load_source_preview_payload
-from upload_service import build_upload_path
 
 logger = get_logger("rag.api")
 
@@ -257,77 +255,61 @@ async def source_preview(payload: SourcePreviewRequest):
 
 @app.post("/upload")
 async def upload_documents(files: list[UploadFile] = File(...)):
-    """上传文档并增量写入向量库：保存文件 -> 解析切块 -> 向量化入库 -> 清缓存。"""
+    """上传文档并增量写入向量库：登记元数据 -> 解析切块 -> 向量化入库 -> 清缓存。
+
+    刻意复用 `KnowledgeBaseService.upload_document`（与 `/api/knowledge-base/upload`
+    同一个服务层），让「部署入口 app.py」和「应用入口 app/main.py」两条上传链路的
+    元数据识别、数据库登记、知识图谱刷新行为完全一致，避免同一份知识库出现两套元数据。
+    """
 
     ensure_directories()
     if not files:
         return error_json("请至少上传一个文件")
 
-    saved_paths: list[Path] = []
+    from app.services.knowledge_base_service import KnowledgeBaseService
+
+    uploaded: list[dict] = []
     unsupported_files: list[str] = []
+    failed_files: list[str] = []
 
     for upload in files:
+        filename = upload.filename or "未命名文件"
         # 第一层校验：只允许系统能解析的文档格式进入知识库。
-        suffix = Path(upload.filename or "").suffix.lower()
+        suffix = Path(filename).suffix.lower()
         if suffix not in SUPPORTED_EXTENSIONS:
-            unsupported_files.append(upload.filename or "未知文件")
+            unsupported_files.append(filename)
             continue
 
-        target_path = build_upload_path(upload.filename or "uploaded_file")
-        # 单文件大小上限（默认 50MB），防止超大文件耗尽磁盘/内存；可用环境变量覆盖（支持小数 MB）。
+        # 单文件大小上限（默认 50MB），分块读取并累计字节数，超出即中止，避免读入超大文件。
         max_bytes = int(float(os.getenv("MAX_UPLOAD_SIZE_MB", "50")) * 1024 * 1024)
-        try:
-            # 先落盘，再交给 indexing.ingest_uploaded_files 解析和向量化。
-            # 分块写入并累计字节数，超出上限即中止并清理，避免落盘超大文件。
-            written = 0
-            too_large = False
-            with target_path.open("wb") as buffer:
-                while True:
-                    chunk = upload.file.read(1024 * 1024)
-                    if not chunk:
-                        break
-                    written += len(chunk)
-                    if max_bytes > 0 and written > max_bytes:
-                        too_large = True
-                        break
-                    buffer.write(chunk)
-            # 先退出 with（关闭句柄）再清理与报错，避免 Windows 文件占用（WinError 32）。
-            if too_large:
-                target_path.unlink(missing_ok=True)
+        content = b""
+        while True:
+            chunk = upload.file.read(1024 * 1024)
+            if not chunk:
+                break
+            content += chunk
+            if max_bytes > 0 and len(content) > max_bytes:
+                # 大小超限由全局 HTTPException handler 转为 JSON 响应。
                 raise HTTPException(
                     status_code=413,
-                    detail=f"文件 {upload.filename or '未知文件'} 超过大小限制（{max_bytes / (1024 * 1024):.1f}MB）",
+                    detail=f"文件 {filename} 超过大小限制（{max_bytes / (1024 * 1024):.1f}MB）",
                 )
-        except HTTPException:
-            # 大小超限由全局 HTTPException handler 转为 JSON 响应。
-            raise
-        except Exception:
-            logger.exception("上传文件保存异常")
-            return error_json(
-                f"文件保存失败：{upload.filename or '未知文件'}",
-                status_code=500,
-                unsupported_files=unsupported_files,
+
+        try:
+            uploaded.append(
+                await asyncio.to_thread(
+                    KnowledgeBaseService.upload_document,
+                    file_content=content,
+                    filename=filename,
+                )
             )
-        saved_paths.append(target_path)
+        except Exception:
+            # 单个文件失败不影响同批次其他文件；内部细节只进日志。
+            logger.exception("上传文件入库处理异常")
+            failed_files.append(filename)
 
-    if not saved_paths:
+    if not uploaded and not failed_files:
         return error_json(f"上传失败，当前支持的格式为：{', '.join(sorted(SUPPORTED_EXTENSIONS))}")
-
-    try:
-        # 第二层处理：解析文档、清洗、切块、追加到 Chroma 向量库。
-        stats = ingest_uploaded_files(saved_paths)
-    except Exception:
-        logger.exception("上传文件入库处理异常")
-        doc_files = [path.name for path in saved_paths if path.suffix.lower() == ".doc"]
-        message = "文件已保存，但入库失败，请检查文件格式后重试"
-        if doc_files:
-            message += f"。检测到旧版 .doc 文件（{', '.join(doc_files)}），如果仍失败，请另存为 .docx 或 PDF 后重新上传。"
-        return error_json(
-            message,
-            status_code=500,
-            saved_files=[path.name for path in saved_paths],
-            unsupported_files=unsupported_files,
-        )
 
     reset_retrieval_caches()
     # 入库后清空检索缓存，否则同一个问题可能继续命中旧知识库结果。
@@ -335,7 +317,12 @@ async def upload_documents(files: list[UploadFile] = File(...)):
         {
             "status": "success",
             "message": "文件上传并入库完成",
-            "stats": stats,
+            "stats": {
+                "uploaded_files": [item["filename"] for item in uploaded],
+                "document_count": sum(int(item.get("chunk_count") or 0) for item in uploaded),
+                "failed_files": failed_files,
+                "documents": uploaded,
+            },
             "unsupported_files": unsupported_files,
         }
     )
@@ -343,17 +330,25 @@ async def upload_documents(files: list[UploadFile] = File(...)):
 
 @app.post("/reindex")
 async def reindex_documents():
-    """全量重建知识库，适合批量替换培养方案或学生手册后使用。"""
+    """全量重建知识库，适合批量替换培养方案或学生手册后使用。
+
+    与 `/api/knowledge-base/reindex` 一样走 `KnowledgeBaseService.reindex_all`：
+    重建时按文档表登记的真实专业名覆盖向量切块元数据，并同步刷新知识图谱，
+    避免部署入口重建后向量库与检索过滤口径不一致。
+    """
+
+    from app.services.knowledge_base_service import KnowledgeBaseService
 
     try:
-        # 全量重建会删除旧 vectorstore，再扫描 knowledge_base 重新入库。
-        stats = rebuild_vectorstore()
+        stats = await asyncio.to_thread(KnowledgeBaseService.reindex_all)
     except Exception:
         logger.exception("知识库重建异常")
         return error_json("知识库重建失败，请查看服务日志定位原因", status_code=500)
 
     reset_retrieval_caches()
-    return JSONResponse({"status": "success", "message": "知识库已重建", "stats": stats})
+    # 前端调试页读取 stats.document_count，这里补齐该字段以保持响应结构兼容。
+    payload = {**stats, "document_count": stats.get("chunk_count", 0)}
+    return JSONResponse({"status": "success", "message": "知识库已重建", "stats": payload})
 
 
 @app.get("/health")

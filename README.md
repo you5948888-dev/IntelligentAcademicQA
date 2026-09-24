@@ -117,7 +117,7 @@ scripts/               # 脚本
 |------|------|
 | `app.py` | **部署入口**（`Dockerfile CMD python app.py`）：路由、上传、流式问答、全局指标与安全响应头 |
 | `app/core/` | 日志（含敏感信息脱敏 `SensitiveDataFilter`）、配置、数据库、JWT 认证 |
-| `app/retrieval/` | 检索核心：`intent.py`（意图识别→检索聚焦）、`query_expansion.py`（改写/Multi-Query/HyDE）、`advanced_retriever.py`（混合检索/BM25）、`formatting.py`（证据与来源格式化）、`constants.py`（专业/全校事务词表） |
+| `retrieval/` | 检索核心：`intent.py`（意图识别→检索聚焦）、`query_expansion.py`（改写/Multi-Query/HyDE）、`search.py`（向量+BM25 混合检索、BM25 与缓存）、`pipeline.py`（检索流水线编排）、`formatting.py`（证据与来源格式化）、`constants.py`（专业/全校事务词表） |
 | `app/reflection/` | 回答反思、可解释规则评估（无需 LLM）、自动改进 |
 | `app/evaluation/` | RAGAS 风格指标（上下文相关/忠实度/答案相关/正确性） |
 | `app/agents/` `app/tools/` | 多智能体 Function Calling 与工具注册路由 |

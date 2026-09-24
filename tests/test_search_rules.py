@@ -160,9 +160,9 @@ class TestComparisonQueries:
 class TestBalancedSelection:
     def test_each_major_kept(self):
         docs = [
-            _doc("a", major="人工智能专业培养方案", source_file="s.pdf", page=1),
-            _doc("b", major="软件工程专业培养方案", source_file="s.pdf", page=2),
-            _doc("c", major="英语专业培养方案", source_file="s.pdf", page=3),
+            _doc("a", major="人工智能", source_file="s.pdf", page=1),
+            _doc("b", major="软件工程", source_file="s.pdf", page=2),
+            _doc("c", major="英语", source_file="s.pdf", page=3),
         ]
         selected = balanced_comparison_selection(docs, ["人工智能", "软件工程"], top_k=2)
         majors = [str(d.metadata["major"]) for d in selected]

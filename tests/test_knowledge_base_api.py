@@ -161,6 +161,71 @@ class TestDocuments:
         assert deleted == [3]
 
 
+class TestUpdateDocument:
+    @pytest.fixture
+    def stub_update(self, monkeypatch):
+        calls = {}
+
+        def fake_update(doc_id, file_content=None, filename=None, metadata=None):
+            calls.update(
+                {
+                    "doc_id": doc_id,
+                    "file_content": file_content,
+                    "filename": filename,
+                    "metadata": metadata,
+                }
+            )
+            return {"id": doc_id, "version": 2}
+
+        monkeypatch.setattr(
+            knowledge_base_service.KnowledgeBaseService, "update_document", fake_update
+        )
+        return calls
+
+    def test_metadata_only_keeps_file_untouched(self, stub_update):
+        # 直接调用端点函数会绕过 FastAPI 的表单依赖注入，未传的参数需显式给 None，
+        # 否则拿到的是 File()/Form() 声明对象本身。
+        result = run(
+            knowledge_base_api.update_document(
+                doc_id=5,
+                file=None,
+                doc_type="training_plan",
+                student_level=None,
+                college="计算机学院",
+                major=None,
+                tags="a, b ,",
+            )
+        )
+
+        assert result["data"]["version"] == 2
+        assert stub_update["file_content"] is None
+        assert stub_update["filename"] is None
+        assert stub_update["metadata"].doc_type == "training_plan"
+        assert stub_update["metadata"].tags == ["a", "b"]
+
+    def test_replaces_file(self, stub_update):
+        run(
+            knowledge_base_api.update_document(
+                doc_id=8,
+                file=FakeUploadFile("新方案.pdf", b"pdf-bytes"),
+                doc_type=None,
+                student_level=None,
+                college=None,
+                major=None,
+                tags=None,
+            )
+        )
+
+        assert stub_update["filename"] == "新方案.pdf"
+        assert stub_update["file_content"] == b"pdf-bytes"
+
+    def test_rejects_unsupported_extension(self, stub_update):
+        with pytest.raises(HTTPException) as exc_info:
+            run(knowledge_base_api.update_document(doc_id=5, file=FakeUploadFile("病毒.exe")))
+        assert exc_info.value.status_code == 400
+        assert stub_update == {}
+
+
 class TestMetadataEndpoints:
     def test_statistics(self, monkeypatch):
         monkeypatch.setattr(

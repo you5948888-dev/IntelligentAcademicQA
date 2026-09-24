@@ -147,22 +147,29 @@ def get_embedding_model():
 
 
 def infer_document_scope(file_path: Path) -> dict:
-    """根据文件夹归属生成检索元数据，用于后续按专业/手册/上传文件过滤。"""
+    """根据文件夹归属生成检索元数据，用于后续按专业/手册/上传文件过滤。
+
+    `major` 统一取「真实专业名」（如 `人工智能`），与 documents 表、知识图谱、
+    检索过滤表保持同一口径；只有推断不出专业时（学生手册/课程大纲等）才退回
+    文件名主体作为展示用标题。
+    """
+
+    from app.services.metadata_service import extract_major
 
     parent_name = file_path.parent.name
     suffix = file_path.suffix.lower()
+    # 培养方案类文件名能可靠推出真实专业，其余文档（手册/大纲/通知）没有专业归属，
+    # 保留文件名主体，仅用于来源展示，不会被任何专业过滤命中。
+    major_name = extract_major(file_path.name) or file_path.stem
 
     if parent_name == "common":
         college_name = "全校通用"
-        major_name = file_path.stem
         category = "handbook"
     elif parent_name == "uploads":
         college_name = "用户上传"
-        major_name = file_path.stem
         category = "uploaded"
     else:
         college_name = parent_name
-        major_name = file_path.stem
         category = "major"
 
     return {
