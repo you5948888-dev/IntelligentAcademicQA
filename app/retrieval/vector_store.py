@@ -115,12 +115,16 @@ class VectorIndex:
 
     def _cosine_similarity(self, query: np.ndarray, vectors: np.ndarray) -> np.ndarray:
         """计算余弦相似度。"""
-        # 归一化
-        query_norm = query / np.linalg.norm(query)
-        vectors_norm = vectors / np.linalg.norm(vectors, axis=1, keepdims=True)
+        # 归一化（零向量避免除零，相似度按 0 处理）
+        query_norm = np.linalg.norm(query)
+        if query_norm > 0:
+            query = query / query_norm
+        vector_norms = np.linalg.norm(vectors, axis=1, keepdims=True)
+        vector_norms[vector_norms == 0] = 1.0
+        vectors = vectors / vector_norms
 
         # 计算点积
-        return np.dot(vectors_norm, query_norm)
+        return np.dot(vectors, query)
 
     @property
     def size(self) -> int:
