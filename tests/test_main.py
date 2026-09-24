@@ -30,6 +30,7 @@ class TestAppFactory:
         assert "/api/models/network" in paths
         assert "/api/profile/options/all" in paths
         assert "/api/knowledge-base/scan" in paths
+        assert "/api/knowledge-graph/overview" in paths
 
     def test_create_app_cors_wildcard(self):
         app = main.create_app()
@@ -126,7 +127,8 @@ class TestMainBlock:
         runpy.run_module("app.main", run_name="__main__")
         assert captured
         args, kwargs = captured[0]
-        assert args[0] == "app.main:app"
+        # 非 reload 模式直接传 FastAPI 实例，避免 uvicorn 二次导入 app.main
+        assert isinstance(args[0], FastAPI)
         assert kwargs["host"] == "127.0.0.1"
         assert kwargs["port"] == 8089
-        assert kwargs["reload"] is False
+        assert "reload" not in kwargs

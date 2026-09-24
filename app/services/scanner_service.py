@@ -15,6 +15,7 @@ from typing import Any, Dict, List, Set
 from ..core import get_logger
 from ..core.database import DatabaseFactory
 from ..models import Document
+from .metadata_service import extract_metadata
 
 logger = get_logger(__name__)
 
@@ -41,6 +42,9 @@ class KnowledgeBaseScanner:
 
     # 扫描状态文件
     STATE_FILE = "data/.scan_state.json"
+
+    # 用户上传目录：其文件可能带有人工指定的元数据，扫描结果只能补缺、不能覆盖
+    USER_MANAGED_DIRS = {"uploads"}
 
     def __init__(
         self,
@@ -80,7 +84,7 @@ class KnowledgeBaseScanner:
         new_files = [f for f in files if f["key"] not in registered_paths]
         self.logger.info(f"新增 {len(new_files)} 个文件")
 
-        # 4. 登记新文件
+        # 4. 登记结果
         results = {
             "total_files": len(files),
             "indexed_files": len(registered_paths),
@@ -90,6 +94,10 @@ class KnowledgeBaseScanner:
             "skipped": len(files) - len(new_files),
         }
 
+        # 5. 补齐已登记文档缺失的元数据（老库升级：学院/专业可能为空）
+        results["metadata_filled"] = self._backfill_metadata(files)
+
+        # 6. 登记新文件
         if new_files and self.auto_index:
             for file_info in new_files:
                 try:
@@ -161,71 +169,77 @@ class KnowledgeBaseScanner:
         return hasher.hexdigest()
 
     def _extract_metadata(self, file_path: Path) -> Dict[str, Any]:
-        """从文件路径提取元数据"""
-        metadata = {
-            "doc_type": "other",
-            "student_level": "all",
-            "college": None,
-            "major": None,
-        }
+        """从文件路径提取元数据（学院取目录名，专业取文件名中的专业名）。"""
+        return extract_metadata(
+            filename=file_path.name,
+            path_str=str(file_path),
+            directory=self._relative_dir(file_path),
+        )
 
-        path_str = str(file_path)
-        name = file_path.name
+    def _relative_dir(self, file_path: Path) -> str:
+        """文件相对知识库根目录的目录路径（如 ``graduate/计算机学院/培养方案``）。
 
-        # 1. 文档类型（从目录或文件名推断）
-        type_mapping = {
-            "培养方案": "training_plan",
-            "培养计划": "training_plan",
-            "学生手册": "student_handbook",
-            "手册": "student_handbook",
-            "课程大纲": "course_outline",
-            "教学大纲": "course_outline",
-            "通知": "notice",
-            "公告": "notice",
-            "政策": "policy",
-            "规定": "policy",
-        }
+        返回多段而非只返回第一段：知识库按「层次/学院/类别」分层存放时，
+        学院往往不在第一段，逐段判断才能取到真正的学院名。
+        """
+        try:
+            relative = file_path.resolve().relative_to(self.scan_dir.resolve())
+        except (OSError, ValueError):
+            return ""
 
-        for keyword, doc_type in type_mapping.items():
-            if keyword in path_str or keyword in name:
-                metadata["doc_type"] = doc_type
-                break
+        return "/".join(relative.parts[:-1])
 
-        # 2. 学生层次
-        level_mapping = {
-            "本科": "undergraduate",
-            "本科生": "undergraduate",
-            "研究生": "graduate",
-            "硕士": "graduate",
-            "博士": "doctoral",
-        }
+    def _backfill_metadata(self, files: List[Dict[str, Any]]) -> int:
+        """把扫描推断出的元数据同步到已登记文档。
 
-        for keyword, level in level_mapping.items():
-            if keyword in path_str or keyword in name:
-                metadata["student_level"] = level
-                break
+        旧版本扫描只登记文件、未提取学院与专业，这些列为空会让知识图谱的
+        学院/专业维度失效；按文件名重新解析即可补上，无需重新做向量索引。
 
-        # 3. 学院
-        colleges = [
-            "计算机学院",
-            "水利学院",
-            "电气工程学院",
-            "土木与交通学院",
-            "机械学院",
-            "环境与市政工程学院",
-            "管理与经济学院",
-            "数学与统计学院",
-            "外国语学院",
-            "法学院",
-            "艺术学院",
-        ]
+        知识库语料目录（学院目录、专升本/卓越班 等）由扫描器托管，推断结果就是
+        权威值——推断为「无」时也会清掉错误的历史值；uploads 目录下的文件可能
+        带有人工指定的元数据，因此只补空值、不覆盖。
 
-        for college in colleges:
-            if college in path_str or college in name:
-                metadata["college"] = college
-                break
+        Returns:
+            实际更新的文档数
+        """
+        filled = 0
 
-        return metadata
+        try:
+            with DatabaseFactory.session_scope() as session:
+                documents = {
+                    str(Path(document.file_path).resolve()): document
+                    for document in session.query(Document).all()
+                    if document.file_path
+                }
+
+                for file_info in files:
+                    document = documents.get(file_info["key"])
+                    metadata = file_info.get("metadata") or {}
+                    if document is None or not metadata:
+                        continue
+
+                    authoritative = not self._is_user_managed(file_info)
+                    changed = False
+                    for field in ("doc_type", "student_level", "college", "major"):
+                        value = metadata.get(field)
+                        if getattr(document, field) == value:
+                            continue
+                        if value or authoritative:
+                            setattr(document, field, value)
+                            changed = True
+                    filled += int(changed)
+        except Exception as e:
+            self.logger.warning(f"补齐文档元数据失败: {e}")
+            return 0
+
+        if filled:
+            self.logger.info(f"已为 {filled} 个文档补齐元数据")
+        return filled
+
+    def _is_user_managed(self, file_info: Dict[str, Any]) -> bool:
+        """文件是否位于用户上传目录（该目录下元数据以用户设置为准）。"""
+        top_dir = self._relative_dir(Path(file_info.get("path", ""))).split("/")[0]
+        return top_dir in self.USER_MANAGED_DIRS
 
     def _get_registered_paths(self) -> Set[str]:
         """获取已登记文件的绝对路径集合（数据库 + 扫描状态）。"""

@@ -26,6 +26,7 @@ from .base import (
 from .builtin import (
     CreditCalculatorTool,
     DateTimeTool,
+    KnowledgeGraphQueryTool,
     KnowledgeSearchTool,
     MajorInfoTool,
     register_builtin_tools,
@@ -42,6 +43,7 @@ __all__ = [
     # 内置工具
     "KnowledgeSearchTool",
     "MajorInfoTool",
+    "KnowledgeGraphQueryTool",
     "CreditCalculatorTool",
     "DateTimeTool",
     "register_builtin_tools",

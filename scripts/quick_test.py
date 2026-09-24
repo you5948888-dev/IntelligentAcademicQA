@@ -73,11 +73,22 @@ def test_agents():
 
 
 def test_knowledge_graph():
-    """测试知识图谱"""
-    from app.knowledge_graph import get_major_info
+    """测试知识图谱（用显式语料建图，不依赖真实知识库是否已有数据）"""
+    from app.knowledge_graph import KnowledgeGraph
 
-    info = get_major_info("人工智能")
-    return info.get("name") == "人工智能"
+    graph = KnowledgeGraph(
+        [
+            {
+                "doc_id": 1,
+                "source_file": "人工智能专业培养方案.pdf",
+                "doc_type": "training_plan",
+                "college": "计算机学院",
+                "major": "人工智能",
+            }
+        ]
+    )
+    info = graph.get_major_info("人工智能")
+    return info.get("name") == "人工智能" and info.get("college") == "计算机学院"
 
 
 def test_evaluation():

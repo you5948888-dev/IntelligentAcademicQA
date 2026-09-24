@@ -18,6 +18,7 @@ from .api.enterprise_api import router as enterprise_router
 from .api.evaluation_api import router as evaluation_router
 from .api.feedback_api import router as feedback_router
 from .api.knowledge_base_api import router as knowledge_base_router
+from .api.knowledge_graph_api import router as knowledge_graph_router
 from .api.model_api import router as model_router
 from .api.monitor_api import router as monitor_router
 from .api.profile_api import router as profile_router
@@ -73,6 +74,15 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.warning(f"知识库扫描跳过: {e}")
 
+    # 依据知识库语料构建知识图谱（启动时）
+    try:
+        from .services.knowledge_graph_service import KnowledgeGraphService
+
+        overview = KnowledgeGraphService.rebuild_from_corpus()
+        logger.info(f"知识图谱构建完成: {overview}")
+    except Exception as e:
+        logger.warning(f"知识图谱构建跳过: {e}")
+
     logger.info("应用启动完成")
 
     yield
@@ -122,6 +132,7 @@ def create_app() -> FastAPI:
     app.include_router(conversation_router)
     app.include_router(feedback_router)
     app.include_router(knowledge_base_router)
+    app.include_router(knowledge_graph_router)
     app.include_router(scanner_router)
     app.include_router(agent_router)
     app.include_router(advanced_router)

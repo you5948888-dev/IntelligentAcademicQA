@@ -183,6 +183,15 @@ class TestAutoDetectMetadata:
         assert meta["doc_type"] == "training_plan"
         assert meta["student_level"] == "graduate"
 
+    def test_major_from_training_plan_filename(self, svc):
+        meta = svc._auto_detect_metadata("人工智能专业培养方案.pdf", b"")
+        assert meta["doc_type"] == "training_plan"
+        assert meta["major"] == "人工智能"
+
+    def test_major_not_guessed_for_other_documents(self, svc):
+        meta = svc._auto_detect_metadata("学生手册.pdf", b"")
+        assert meta["major"] is None
+
     def test_from_filename(self, svc):
         meta = svc._auto_detect_metadata("水利学院通知.pdf", b"")
         assert meta["doc_type"] == "notice"
@@ -190,7 +199,12 @@ class TestAutoDetectMetadata:
 
     def test_default(self, svc):
         meta = svc._auto_detect_metadata("通用.txt", b"")
-        assert "doc_type" not in meta
+        assert meta == {
+            "doc_type": "other",
+            "student_level": "all",
+            "college": None,
+            "major": None,
+        }
 
 
 class TestConfigLists:

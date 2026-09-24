@@ -60,11 +60,18 @@ def check_database():
 
 
 def check_knowledge_graph():
-    """检查知识图谱"""
-    from app.knowledge_graph import get_major_info
+    """检查知识图谱。
 
-    info = get_major_info("人工智能")
-    return "name" in info
+    图谱默认是空图（真实节点由知识库语料构建），因此这里检查的是
+    「依据语料重建 + 查询」链路可用，而不是断言存在某个专业。
+    """
+    from app.services.knowledge_graph_service import KnowledgeGraphService
+
+    overview = KnowledgeGraphService.rebuild_from_corpus()
+    KnowledgeGraphService.search_nodes()
+
+    required = {"node_counts", "relation_counts", "total_nodes", "total_relations"}
+    return required <= set(overview)
 
 
 def check_tools():

@@ -103,21 +103,21 @@ class TestAgentSystem:
 
 
 class TestKnowledgeGraph:
-    """知识图谱测试"""
+    """知识图谱测试（使用显式示例图；真实图谱由知识库语料构建）"""
 
     def test_get_major_info(self):
         """测试专业查询"""
-        from app.knowledge_graph import get_major_info
+        from app.knowledge_graph import KnowledgeGraph
 
-        info = get_major_info("人工智能")
+        info = KnowledgeGraph.with_sample_data().get_major_info("人工智能")
         assert info.get("name") == "人工智能"
         assert info.get("college") == "计算机学院"
 
     def test_compare_majors(self):
         """测试专业对比"""
-        from app.knowledge_graph import compare_majors
+        from app.knowledge_graph import KnowledgeGraph
 
-        result = compare_majors("人工智能", "计算机科学与技术")
+        result = KnowledgeGraph.with_sample_data().compare_majors("人工智能", "计算机科学与技术")
         assert "major1" in result
         assert "major2" in result
 

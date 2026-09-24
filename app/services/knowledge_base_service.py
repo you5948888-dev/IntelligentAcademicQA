@@ -15,6 +15,7 @@ from typing import Any, Dict, List
 
 from ..core import ExceptionFactory, get_logger
 from ..core.database import DatabaseFactory
+from .metadata_service import extract_metadata
 
 logger = get_logger(__name__)
 
@@ -310,6 +311,7 @@ class KnowledgeBaseService:
 
             # 数据库提交成功后再清理向量：归档/删除的文档不应再出现在检索结果里
             cls._remove_from_vectorstore(source_file)
+            cls._refresh_knowledge_graph()
 
             return True
 
@@ -496,50 +498,17 @@ class KnowledgeBaseService:
 
     @classmethod
     def _auto_detect_metadata(cls, filename: str, content: bytes) -> Dict[str, Any]:
-        """自动识别元数据"""
-        metadata = {}
+        """自动识别元数据（上传目录不属于任何学院，故不传 directory）。
 
+        注意：这里返回的字段是文档级元数据，会写入 documents 表；
+        向量库切块上的元数据由 indexing.infer_document_scope 另行处理。
+        """
         try:
             text = content.decode("utf-8", errors="ignore")[:2000]
         except Exception:
-            text = filename
+            text = ""
 
-        # 文档类型
-        type_keywords = {
-            "training_plan": ["培养方案", "培养计划"],
-            "student_handbook": ["学生手册", "手册"],
-            "course_outline": ["课程大纲", "教学大纲"],
-            "notice": ["通知", "公告"],
-            "policy": ["政策", "规定"],
-        }
-
-        for doc_type, keywords in type_keywords.items():
-            for keyword in keywords:
-                if keyword in filename or keyword in text:
-                    metadata["doc_type"] = doc_type
-                    break
-
-        # 学生层次
-        level_keywords = {
-            "undergraduate": ["本科", "本科生"],
-            "graduate": ["研究生", "硕士"],
-            "doctoral": ["博士"],
-        }
-
-        for level, keywords in level_keywords.items():
-            for keyword in keywords:
-                if keyword in filename or keyword in text:
-                    metadata["student_level"] = level
-                    break
-
-        # 学院
-        colleges = ["计算机学院", "水利学院", "电气工程学院"]
-        for college in colleges:
-            if college in filename or college in text:
-                metadata["college"] = college
-                break
-
-        return metadata
+        return extract_metadata(filename=filename, path_str=filename, text=text)
 
     @classmethod
     def _save_to_database(cls, **kwargs) -> int:
@@ -800,7 +769,18 @@ class KnowledgeBaseService:
 
         result.update(cls._backfill_chunk_counts())
         logger.info(f"知识库索引重建完成: {result}")
+        cls._refresh_knowledge_graph()
         return result
+
+    @classmethod
+    def _refresh_knowledge_graph(cls) -> None:
+        """知识库变更后刷新知识图谱（尽力而为，失败不影响主流程）。"""
+        try:
+            from .knowledge_graph_service import KnowledgeGraphService
+
+            KnowledgeGraphService.rebuild_from_corpus()
+        except Exception as exc:
+            logger.warning(f"知识图谱刷新失败: {exc}")
 
     # ============================================================
     # 配置接口

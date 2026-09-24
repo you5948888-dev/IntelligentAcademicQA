@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from app.core.database import DatabaseFactory
+from app.models import Document
 from app.services.scanner_service import (
     KnowledgeBaseScanner,
     get_scanner,
@@ -100,6 +101,18 @@ class TestExtractMetadata:
         meta = scanner._extract_metadata(Path("计算机学院/课程大纲.txt"))
         assert meta["college"] == "计算机学院"
 
+    def test_college_from_nested_directory(self, tmp_path):
+        # 真实语料布局：kb/graduate/计算机学院/培养方案/xxx.md，学院不在第一段
+        scan_dir = tmp_path / "kb"
+        target = scan_dir / "graduate" / "计算机学院" / "培养方案" / "计算机学院研究生培养方案.md"
+        target.parent.mkdir(parents=True)
+        target.write_text("内容")
+
+        scanner = KnowledgeBaseScanner(scan_dir=str(scan_dir))
+        meta = scanner._extract_metadata(target)
+        assert meta["college"] == "计算机学院"
+        assert meta["major"] is None
+
     def test_defaults(self):
         scanner = KnowledgeBaseScanner(scan_dir=".")
         meta = scanner._extract_metadata(Path("通用文件.txt"))
@@ -125,8 +138,14 @@ class TestCalculateHash:
 
 
 class TestGetRegisteredPaths:
-    def test_uninitialized_db_returns_empty(self, monkeypatch):
-        # 未初始化数据库时优雅降级
+    def test_uninitialized_db_returns_empty(self, monkeypatch, tmp_path):
+        # 数据库不可用（查询抛异常）且无扫描状态文件时优雅降级为空集合
+        def boom():
+            raise RuntimeError("数据库未初始化")
+
+        monkeypatch.setattr(DatabaseFactory, "session_scope", boom)
+        monkeypatch.setattr(KnowledgeBaseScanner, "STATE_FILE", str(tmp_path / "missing.json"))
+
         scanner = KnowledgeBaseScanner(scan_dir=".")
         assert scanner._get_registered_paths() == set()
 
@@ -134,6 +153,108 @@ class TestGetRegisteredPaths:
         state_path.write_text(json.dumps({"last_scan": None, "files": [str(tmp_path / "a.txt")]}))
         scanner = KnowledgeBaseScanner(scan_dir=".")
         assert str((tmp_path / "a.txt").resolve()) in scanner._get_registered_paths()
+
+
+class TestBackfillMetadata:
+    """老库（学院/专业列缺失）的元数据补齐。"""
+
+    def _register(self, target: Path):
+        with DatabaseFactory.session_scope() as session:
+            session.add(
+                Document(
+                    filename=target.name,
+                    original_filename=target.name,
+                    file_path=str(target),
+                    doc_type="other",
+                    status="pending",
+                )
+            )
+
+    def test_fills_missing_college_and_major(self, db, tmp_path):
+        scan_dir = tmp_path / "kb"
+        (scan_dir / "计算机学院").mkdir(parents=True)
+        target = scan_dir / "计算机学院" / "人工智能专业培养方案.pdf"
+        target.write_text("内容")
+        self._register(target)
+
+        scanner = KnowledgeBaseScanner(scan_dir=str(scan_dir), auto_index=False)
+        assert scanner._backfill_metadata(scanner._scan_files()) == 1
+
+        with DatabaseFactory.session_scope() as session:
+            document = session.query(Document).one()
+            assert document.college == "计算机学院"
+            assert document.major == "人工智能"
+            assert document.doc_type == "training_plan"
+
+    def test_second_run_changes_nothing(self, db, tmp_path):
+        scan_dir = tmp_path / "kb"
+        scan_dir.mkdir()
+        target = scan_dir / "学生手册.pdf"
+        target.write_text("内容")
+        self._register(target)
+
+        scanner = KnowledgeBaseScanner(scan_dir=str(scan_dir), auto_index=False)
+        files = scanner._scan_files()
+        scanner._backfill_metadata(files)
+
+        assert scanner._backfill_metadata(files) == 0
+
+    def test_clears_wrong_college_for_corpus_files(self, db, tmp_path):
+        # 历史值把「专升本」当成了学院（办学形式不是学院），推断为「无」时应清掉
+        scan_dir = tmp_path / "kb"
+        (scan_dir / "专升本").mkdir(parents=True)
+        target = scan_dir / "专升本" / "人工智能专业（专升本)培养方案.pdf"
+        target.write_text("内容")
+        self._register(target)
+        with DatabaseFactory.session_scope() as session:
+            document = session.query(Document).one()
+            document.college = "专升本"
+
+        scanner = KnowledgeBaseScanner(scan_dir=str(scan_dir), auto_index=False)
+        assert scanner._backfill_metadata(scanner._scan_files()) == 1
+
+        with DatabaseFactory.session_scope() as session:
+            document = session.query(Document).one()
+            assert document.college is None
+            assert document.major == "人工智能"
+
+    def test_keeps_user_metadata_for_uploads(self, db, tmp_path):
+        # uploads 目录下元数据由用户指定，扫描推理只补空值、不覆盖已有值
+        scan_dir = tmp_path / "kb"
+        (scan_dir / "uploads").mkdir(parents=True)
+        target = scan_dir / "uploads" / "人工智能专业培养方案.pdf"
+        target.write_text("内容")
+        self._register(target)
+        with DatabaseFactory.session_scope() as session:
+            document = session.query(Document).one()
+            document.college = "法学院"
+
+        scanner = KnowledgeBaseScanner(scan_dir=str(scan_dir), auto_index=False)
+        scanner._backfill_metadata(scanner._scan_files())
+
+        with DatabaseFactory.session_scope() as session:
+            document = session.query(Document).one()
+            assert document.college == "法学院"
+            assert document.major == "人工智能"
+
+    def test_unregistered_files_are_ignored(self, db, tmp_path):
+        scan_dir = tmp_path / "kb"
+        scan_dir.mkdir()
+        (scan_dir / "学生手册.pdf").write_text("内容")
+
+        scanner = KnowledgeBaseScanner(scan_dir=str(scan_dir), auto_index=False)
+        assert scanner._backfill_metadata(scanner._scan_files()) == 0
+
+    def test_database_failure_is_tolerated(self, monkeypatch, tmp_path):
+        def boom():
+            raise RuntimeError("数据库不可用")
+
+        monkeypatch.setattr(DatabaseFactory, "session_scope", boom)
+        scanner = KnowledgeBaseScanner(scan_dir=str(tmp_path), auto_index=False)
+
+        assert (
+            scanner._backfill_metadata([{"key": "x", "metadata": {"college": "计算机学院"}}]) == 0
+        )
 
 
 class TestScanAndIndex:
