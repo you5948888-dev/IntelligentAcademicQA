@@ -220,6 +220,86 @@ class AgentCoordinator:
         return results
 
     @classmethod
+    async def process_orchestrated(cls, query: str, context: Dict[str, Any]) -> Dict[str, Any]:
+        """编排流程：把问题拆成依赖图，由多个智能体分层并行协作完成。
+
+        与 process_complex 的差别：执行顺序不再硬编码，而是由 TaskPlanner 依据问题类型
+        生成子任务依赖图。结果结构与 process_complex 保持同构（都提供 mode / answer），
+        主问答链路可以无差别消费，并额外附带 plan / execution 便于调试与答辩演示。
+
+        Args:
+            query: 用户问题
+            context: 上下文信息（含 retrieval_context / sources / conversation_id）
+
+        Returns:
+            处理结果，mode="orchestrate"
+        """
+        from .collaboration import orchestrate_agents
+        from .router import AgentRouter
+
+        if not cls._initialized:
+            cls.initialize()
+
+        execution = await orchestrate_agents(query, cls.get_agent, context=context)
+
+        results: Dict[str, Any] = {
+            "mode": "orchestrate",
+            "orchestration": "dag",
+            "enabled_agents": AgentRouter.get_enabled_agents(),
+            "plan": {
+                "plan_id": execution.get("plan_id"),
+                "description": execution.get("description"),
+                "final_task": execution.get("final_task"),
+                "subtasks": execution.get("subtasks", []),
+            },
+            "execution": execution.get("all_results", {}),
+        }
+
+        final_result = execution.get("final_result")
+        results["final_result"] = final_result if isinstance(final_result, dict) else {}
+        results["answer"] = cls._pick_orchestrated_answer(execution, context)
+
+        return results
+
+    @classmethod
+    def _pick_orchestrated_answer(cls, execution: Dict[str, Any], context: Dict[str, Any]) -> str:
+        """从编排结果里取出最终答案。
+
+        汇聚节点不一定是生成型智能体（单任务检索、摘要、推荐链路的汇聚节点都不产生
+        answer），因此按 汇聚节点 → 其余子任务（倒序）→ 用检索证据补一次生成 依次兜底，
+        保证走编排模式时主问答链路依然有正文可返回。
+        """
+        candidates: List[Any] = [execution.get("final_result")]
+        candidates.extend(reversed(list((execution.get("all_results") or {}).values())))
+
+        for result in candidates:
+            if isinstance(result, dict):
+                answer = result.get("answer")
+                if isinstance(answer, str) and answer.strip():
+                    return answer.strip()
+
+        retrieval_context = context.get("retrieval_context", "") or ""
+        if not retrieval_context.strip():
+            return ""
+
+        try:
+            fallback = cls.process(
+                "qa",
+                {
+                    "query": execution.get("description", ""),
+                    "retrieval_context": retrieval_context,
+                    "sources": context.get("sources", []),
+                },
+            )
+        except Exception as exc:
+            # 兜底生成也失败时返回空正文，由上层决定是否回退到纯 RAG 生成。
+            logger.warning(f"编排兜底生成失败: {exc}")
+            return ""
+
+        answer = fallback.get("answer", "")
+        return answer.strip() if isinstance(answer, str) else ""
+
+    @classmethod
     def get_agents_info(cls) -> List[Dict[str, Any]]:
         """获取所有智能体信息。"""
         if not cls._initialized:

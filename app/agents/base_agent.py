@@ -33,6 +33,39 @@ class AgentRole(StrEnum):
     REVIEWER = "reviewer"  # 审核智能体
 
 
+def _extract_upstream_text(dependency_results: Any) -> str:
+    """从上游依赖结果中抽取可继续推理的文本。
+
+    编排执行时，下游节点只会拿到自己声明的依赖结果。这里按声明顺序把上游产出的
+    answer / retrieved_context / 分析摘要拼成一段文本，作为没有直连检索证据时的兜底。
+    """
+    if not isinstance(dependency_results, dict):
+        return ""
+
+    texts: List[str] = []
+    for result in dependency_results.values():
+        if not isinstance(result, dict):
+            continue
+
+        answer = result.get("answer")
+        if isinstance(answer, str) and answer.strip():
+            texts.append(answer.strip())
+            continue
+
+        retrieved = result.get("retrieved_context")
+        if isinstance(retrieved, str) and retrieved.strip():
+            texts.append(retrieved.strip())
+            continue
+
+        analysis = result.get("analysis")
+        if isinstance(analysis, dict):
+            summary = analysis.get("summary")
+            if isinstance(summary, str) and summary.strip():
+                texts.append(summary.strip())
+
+    return "\n\n".join(texts)
+
+
 class BaseAgent(ABC):
     """智能体基类。"""
 
@@ -98,9 +131,21 @@ class QAAgent(BaseAgent):
             query = input_data.get("query", "")
             context = input_data.get("retrieval_context", "") or ""
             sources = input_data.get("sources", []) or []
+            # 没有直连检索证据时，退而使用上游节点产出的文本，避免生成阶段"失明"。
+            if not context:
+                context = _extract_upstream_text(input_data.get("dependency_results", {}))
 
             if not query:
                 return {"status": "error", "agent": self.name, "error": "缺少 query 参数"}
+
+            # 编排里的检索节点：检索已由主链路完成，这里只透传证据，不再调用 LLM。
+            if input_data.get("stage") == "retrieve":
+                return {
+                    "status": "success",
+                    "agent": self.name,
+                    "retrieved_context": context,
+                    "sources": sources,
+                }
 
             self.logger.info(f"处理问答: {query[:50]}...")
 
@@ -155,7 +200,13 @@ class DocAnalyzerAgent(BaseAgent):
             包含 analysis 的结果
         """
         try:
-            document = input_data.get("document", "") or ""
+            # 待分析文本的取值优先级：显式 document → 主链路的检索证据 → 上游节点产出的文本。
+            document = (
+                input_data.get("document")
+                or input_data.get("retrieval_context")
+                or _extract_upstream_text(input_data.get("dependency_results", {}))
+                or ""
+            )
             if not document.strip():
                 return {"status": "error", "agent": self.name, "error": "缺少 document 参数"}
 

@@ -79,3 +79,78 @@ def test_get_enabled_agents_default(monkeypatch):
     # 显式桩注入：无 multi_agent 配置时默认只启用 qa，避免受真实 config.yaml 影响。
     monkeypatch.setattr(router_module, "get_config", lambda *a, **k: {})
     assert AgentRouter.get_enabled_agents() == ["qa"]
+
+
+def _config_stub(values):
+    """支持点号路径的 get_config 桩。"""
+
+    def get_config(key, default=None):
+        if key in values:
+            return values[key]
+        node = values
+        for part in key.split("."):
+            if not isinstance(node, dict) or part not in node:
+                return default
+            node = node[part]
+        return node
+
+    return get_config
+
+
+_MULTI_AGENT_CONFIG = {
+    "multi_agent": {
+        "enabled": True,
+        "mode": "auto",
+        "complexity_threshold": 0.6,
+        "orchestration": "dag",
+        "enabled_agents": ["qa", "reviewer"],
+    }
+}
+
+
+class TestOrchestrationMode:
+    def test_defaults_to_sequential(self, monkeypatch):
+        monkeypatch.setattr(router_module, "get_config", lambda *a, **k: {})
+        assert AgentRouter.get_orchestration() == "sequential"
+
+    def test_reads_configured_mode(self, monkeypatch):
+        monkeypatch.setattr(router_module, "get_config", _config_stub(_MULTI_AGENT_CONFIG))
+        assert AgentRouter.get_orchestration() == "dag"
+
+    def test_invalid_mode_falls_back(self, monkeypatch):
+        # 未知取值必须回退，避免配置写错导致主链路选不出生成方式。
+        monkeypatch.setattr(router_module, "get_config", lambda *a, **k: "parallel")
+        assert AgentRouter.get_orchestration() == "sequential"
+
+
+class TestExecutionPlan:
+    def test_simple_query_plan(self, monkeypatch):
+        monkeypatch.setattr(router_module, "get_config", _config_stub(_MULTI_AGENT_CONFIG))
+
+        plan = AgentRouter.get_execution_plan("学分要求")
+
+        assert plan == {
+            "use_agents": False,
+            "mode": "auto",
+            "orchestration": "dag",
+            "complexity": 0.0,
+            "enabled_agents": ["qa", "reviewer"],
+        }
+
+    def test_complex_query_enables_agents(self, monkeypatch):
+        monkeypatch.setattr(router_module, "get_config", _config_stub(_MULTI_AGENT_CONFIG))
+
+        plan = AgentRouter.get_execution_plan(
+            "对比人工智能和计算机专业有什么区别？该如何分析和总结？"
+        )
+
+        assert plan["use_agents"] is True
+        assert plan["orchestration"] == "dag"
+
+    def test_disabled_config_keeps_rag(self, monkeypatch):
+        monkeypatch.setattr(router_module, "get_config", lambda *a, **k: {})
+
+        plan = AgentRouter.get_execution_plan("对比人工智能和计算机专业有什么区别？")
+
+        assert plan["use_agents"] is False
+        assert plan["orchestration"] == "sequential"

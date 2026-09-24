@@ -144,6 +144,70 @@ class TestClearAndSummary:
         assert "created_at" in summary
 
 
+class TestCapacityBounds:
+    def test_defaults_are_bounded(self):
+        mem = ConversationMemory()
+        assert mem.max_conversations == 100
+        assert mem.max_messages_per_conversation == 50
+
+    def test_conversations_evicted_fifo(self):
+        mem = ConversationMemory(max_conversations=2)
+        mem.add_message("c1", "user", "a")
+        mem.add_message("c2", "user", "b")
+        mem.add_message("c3", "user", "c")
+        assert set(mem.conversations) == {"c2", "c3"}
+
+    def test_existing_conversation_is_not_evicted(self):
+        mem = ConversationMemory(max_conversations=2)
+        mem.add_message("c1", "user", "a")
+        mem.add_message("c2", "user", "b")
+        mem.add_message("c1", "user", "c")
+        assert set(mem.conversations) == {"c1", "c2"}
+
+    def test_messages_truncated_oldest_first(self):
+        mem = ConversationMemory(max_messages_per_conversation=4)
+        for i in range(6):
+            mem.add_message("c1", "user", f"m{i}")
+        assert [m.content for m in mem.conversations["c1"].messages] == ["m2", "m3", "m4", "m5"]
+
+
+class TestHistoryAndTurn:
+    def test_get_history_normalizes_roles(self, memory):
+        memory.add_message("c1", "user", "问题")
+        memory.add_message("c1", "assistant", "回答")
+        assert memory.get_history("c1") == [
+            {"role": "user", "content": "问题"},
+            {"role": "ai", "content": "回答"},
+        ]
+
+    def test_get_history_respects_max_turns(self, memory):
+        for i in range(5):
+            memory.record_turn("c1", f"q{i}", f"a{i}")
+        history = memory.get_history("c1", max_turns=2)
+        assert [item["content"] for item in history] == ["q3", "a3", "q4", "a4"]
+
+    def test_get_history_empty_for_unknown_conversation(self, memory):
+        assert memory.get_history("nope") == []
+
+    def test_record_turn_appends_pair(self, memory):
+        memory.record_turn("c1", "问题", "回答")
+        assert memory.get_history("c1") == [
+            {"role": "user", "content": "问题"},
+            {"role": "ai", "content": "回答"},
+        ]
+
+    def test_record_turn_bounded_by_message_limit(self):
+        mem = ConversationMemory(max_messages_per_conversation=4)
+        for i in range(5):
+            mem.record_turn("c1", f"q{i}", f"a{i}")
+        assert [item["content"] for item in mem.get_history("c1", max_turns=10)] == [
+            "q3",
+            "a3",
+            "q4",
+            "a4",
+        ]
+
+
 class TestConvenienceFunctions:
     def test_add_and_get_context(self, monkeypatch):
         mem = ConversationMemory()

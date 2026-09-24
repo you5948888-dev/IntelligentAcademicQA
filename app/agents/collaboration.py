@@ -66,11 +66,13 @@ class TaskPlanner:
         """初始化任务规划器。"""
         self.logger = get_logger("agent.planner")
 
-    def plan(self, task_description: str) -> TaskPlan:
+    def plan(self, task_description: str, context: Dict[str, Any] | None = None) -> TaskPlan:
         """规划任务。
 
         Args:
             task_description: 任务描述
+            context: 共享上下文（如 retrieval_context / sources / conversation_id），
+                会作为种子注入每个子任务的 input_data，使各节点都能拿到检索证据。
 
         Returns:
             任务计划
@@ -81,7 +83,7 @@ class TaskPlanner:
         task_type = self._analyze_task_type(task_description)
 
         # 根据任务类型生成子任务
-        subtasks = self._generate_subtasks(task_type, task_description)
+        subtasks = self._generate_subtasks(task_type, task_description, context)
 
         # 生成依赖关系
         dependencies = self._generate_dependencies(subtasks)
@@ -108,13 +110,26 @@ class TaskPlanner:
         else:
             return "qa"
 
-    def _generate_subtasks(self, task_type: str, description: str) -> List[SubTask]:
-        """生成子任务（agent_type 必须是合法的 AgentRole 取值）。"""
+    def _generate_subtasks(
+        self,
+        task_type: str,
+        description: str,
+        context: Dict[str, Any] | None = None,
+    ) -> List[SubTask]:
+        """生成子任务（agent_type 必须是合法的 AgentRole 取值）。
+
+        context 作为种子合并进每个子任务，任务自身声明的键（query/stage/type）
+        优先级更高，避免被外部上下文覆盖。
+        """
+
+        def payload(**overrides: Any) -> Dict[str, Any]:
+            return {**(context or {}), **overrides}
+
         retrieve = SubTask(
             id=_new_id(),
             name="检索信息",
             agent_type=AgentRole.QA.value,
-            input_data={"query": description, "stage": "retrieve"},
+            input_data=payload(query=description, stage="retrieve"),
         )
 
         if task_type == "comparison":
@@ -125,13 +140,13 @@ class TaskPlanner:
                     id=_new_id(),
                     name="分析对比",
                     agent_type=AgentRole.DOC_ANALYZER.value,
-                    input_data={"type": "comparison", "query": description},
+                    input_data=payload(type="comparison", query=description),
                 ),
                 SubTask(
                     id=_new_id(),
                     name="生成答案",
                     agent_type=AgentRole.QA.value,
-                    input_data={"query": description, "stage": "generate"},
+                    input_data=payload(query=description, stage="generate"),
                 ),
             ]
 
@@ -143,7 +158,7 @@ class TaskPlanner:
                     id=_new_id(),
                     name="文档分析",
                     agent_type=AgentRole.DOC_ANALYZER.value,
-                    input_data={"type": task_type, "query": description},
+                    input_data=payload(type=task_type, query=description),
                 ),
             ]
 
@@ -155,7 +170,7 @@ class TaskPlanner:
                     id=_new_id(),
                     name="生成推荐",
                     agent_type=AgentRole.RECOMMENDER.value,
-                    input_data={"type": "recommend", "query": description},
+                    input_data=payload(type="recommend", query=description),
                 ),
             ]
 
@@ -312,12 +327,24 @@ class ParallelExecutor:
 
     def _aggregate_results(self, plan: TaskPlan, results: Dict[str, Any]) -> Dict[str, Any]:
         """聚合结果：取汇聚节点（无后继任务）作为整条链路的最终产出。"""
+        # 子任务元数据随结果一并返回，便于上层/前端展示“这次的编排图长什么样”。
+        subtask_meta = [
+            {
+                "id": task.id,
+                "name": task.name,
+                "agent_type": task.agent_type,
+                "status": task.status.value,
+            }
+            for task in plan.subtasks
+        ]
+
         if not plan.subtasks:
             return {
                 "plan_id": plan.id,
                 "description": plan.description,
                 "final_task": None,
                 "final_result": None,
+                "subtasks": subtask_meta,
                 "all_results": results,
             }
 
@@ -333,6 +360,7 @@ class ParallelExecutor:
             "description": plan.description,
             "final_task": final_task_id,
             "final_result": results.get(final_task_id),
+            "subtasks": subtask_meta,
             "all_results": results,
         }
 
@@ -357,12 +385,14 @@ class TaskOrchestrator:
         self,
         task_description: str,
         agent_factory: Callable,
+        context: Dict[str, Any] | None = None,
     ) -> Dict[str, Any]:
         """编排任务执行。
 
         Args:
             task_description: 任务描述
             agent_factory: 智能体工厂函数
+            context: 共享上下文，作为种子注入每个子任务
 
         Returns:
             执行结果
@@ -370,7 +400,7 @@ class TaskOrchestrator:
         self.logger.info(f"编排任务: {task_description[:50]}...")
 
         # 1. 规划任务
-        plan = self.planner.plan(task_description)
+        plan = self.planner.plan(task_description, context)
         self.logger.info(f"任务计划: {len(plan.subtasks)} 个子任务")
 
         # 2. 执行任务
@@ -383,7 +413,8 @@ class TaskOrchestrator:
 async def orchestrate_agents(
     task_description: str,
     agent_factory: Callable,
+    context: Dict[str, Any] | None = None,
 ) -> Dict[str, Any]:
     """编排智能体执行任务。"""
     orchestrator = TaskOrchestrator()
-    return await orchestrator.orchestrate(task_description, agent_factory)
+    return await orchestrator.orchestrate(task_description, agent_factory, context)

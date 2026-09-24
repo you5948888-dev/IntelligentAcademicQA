@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 import app.agents.base_agent as base_agent
 import app.services.recommendation_service as recommendation_service
 from app.agents import (
+    AgentCoordinator,
     AgentRole,
     DocAnalyzerAgent,
     QAAgent,
@@ -438,3 +439,275 @@ class TestTaskOrchestrator:
         )
         assert result["description"] == "推荐课程"
         assert result["final_task"] is not None
+
+    def test_aggregate_exposes_subtask_metadata(self):
+        result = asyncio.run(
+            orchestrate_agents("对比人工智能和计算机专业", lambda t: _RecordingAgent(t))
+        )
+        assert [task["name"] for task in result["subtasks"]] == ["检索信息", "分析对比", "生成答案"]
+        assert [task["agent_type"] for task in result["subtasks"]] == ["qa", "doc_analyzer", "qa"]
+        assert all(task["status"] == TaskStatus.COMPLETED.value for task in result["subtasks"])
+
+
+# ---------------------------------------------------------------------------
+# 编排上下文种子注入
+# ---------------------------------------------------------------------------
+
+
+class TestPlanContextSeed:
+    def test_context_is_seeded_into_every_subtask(self):
+        plan = TaskPlanner().plan(
+            "对比人工智能和计算机专业",
+            {"retrieval_context": "证据", "conversation_id": 7},
+        )
+        for task in plan.subtasks:
+            assert task.input_data["retrieval_context"] == "证据"
+            assert task.input_data["conversation_id"] == 7
+
+    def test_task_keys_win_over_context(self):
+        plan = TaskPlanner().plan("对比A和B", {"query": "被覆盖", "stage": "generate"})
+        assert plan.subtasks[0].input_data["query"] == "对比A和B"
+        assert plan.subtasks[0].input_data["stage"] == "retrieve"
+
+    def test_orchestrate_passes_context_down(self):
+        agents = []
+
+        def factory(agent_type):
+            agent = _RecordingAgent(agent_type)
+            agents.append(agent)
+            return agent
+
+        asyncio.run(
+            orchestrate_agents("总结培养方案", factory, context={"retrieval_context": "证据"})
+        )
+
+        assert len(agents) == 2
+        assert all(agent.payloads[0]["retrieval_context"] == "证据" for agent in agents)
+
+
+# ---------------------------------------------------------------------------
+# QAAgent 的编排阶段行为
+# ---------------------------------------------------------------------------
+
+
+class _PromptRecordingLLM:
+    """记录提示词的 LLM 桩，用于断言上下文是否真的被喂进提示词。"""
+
+    def __init__(self, response: str = "生成答案"):
+        self.response = response
+        self.prompts = []
+
+    def invoke(self, prompt):
+        self.prompts.append(prompt)
+        return self.response
+
+
+class TestQAAgentStages:
+    def test_retrieve_stage_short_circuits_without_llm(self, monkeypatch):
+        def boom():
+            raise AssertionError("检索节点不应调用 LLM")
+
+        monkeypatch.setattr(base_agent.LLMFactory, "get_llm", boom)
+
+        result = QAAgent().process(
+            {
+                "query": "学分要求",
+                "stage": "retrieve",
+                "retrieval_context": "证据",
+                "sources": [{"page": 1}],
+            }
+        )
+
+        assert result["status"] == "success"
+        assert result["retrieved_context"] == "证据"
+        assert result["sources"] == [{"page": 1}]
+        assert "answer" not in result
+
+    def test_generate_stage_uses_upstream_text_when_context_missing(self, monkeypatch):
+        llm = _PromptRecordingLLM()
+        monkeypatch.setattr(base_agent.LLMFactory, "get_llm", lambda: llm)
+
+        result = QAAgent().process(
+            {
+                "query": "学分要求",
+                "stage": "generate",
+                "dependency_results": {
+                    "t1": {"status": "success", "retrieved_context": "上游证据"}
+                },
+            }
+        )
+
+        assert result["answer"] == "生成答案"
+        assert "上游证据" in llm.prompts[0]
+
+    def test_direct_context_takes_priority_over_upstream(self, monkeypatch):
+        llm = _PromptRecordingLLM()
+        monkeypatch.setattr(base_agent.LLMFactory, "get_llm", lambda: llm)
+
+        QAAgent().process(
+            {
+                "query": "学分要求",
+                "retrieval_context": "直连证据",
+                "dependency_results": {"t1": {"retrieved_context": "上游证据"}},
+            }
+        )
+
+        assert "直连证据" in llm.prompts[0]
+        assert "上游证据" not in llm.prompts[0]
+
+
+class TestUpstreamTextExtraction:
+    def test_prefers_answer_then_context_then_summary(self):
+        text = base_agent._extract_upstream_text(
+            {
+                "t1": {"answer": "答案"},
+                "t2": {"retrieved_context": "证据"},
+                "t3": {"analysis": {"summary": "摘要"}},
+            }
+        )
+        assert text == "答案\n\n证据\n\n摘要"
+
+    @pytest.mark.parametrize("value", [None, "纯文本", 42, [1, 2]])
+    def test_tolerates_non_dict_input(self, value):
+        assert base_agent._extract_upstream_text(value) == ""
+
+    def test_skips_unknown_result_shapes(self):
+        assert base_agent._extract_upstream_text({"t1": {"status": "success"}}) == ""
+
+
+class TestDocAnalyzerFallbacks:
+    def test_uses_retrieval_context_when_document_missing(self):
+        result = DocAnalyzerAgent().process({"retrieval_context": "人工智能专业学分要求。"})
+        assert result["status"] == "success"
+        assert result["analysis"]["summary"] == "人工智能专业学分要求"
+
+    def test_uses_upstream_retrieved_context(self):
+        result = DocAnalyzerAgent().process(
+            {"dependency_results": {"t1": {"retrieved_context": "软件工程专业课程。"}}}
+        )
+        assert result["status"] == "success"
+        assert "软件工程" in result["analysis"]["summary"]
+
+    def test_uses_upstream_answer(self):
+        result = DocAnalyzerAgent().process(
+            {"dependency_results": {"t1": {"answer": "上游答案。"}}}
+        )
+        assert result["status"] == "success"
+        assert result["analysis"]["summary"] == "上游答案"
+
+    def test_uses_upstream_analysis_summary(self):
+        result = DocAnalyzerAgent().process(
+            {"dependency_results": {"t1": {"analysis": {"summary": "上游摘要"}}}}
+        )
+        assert result["status"] == "success"
+        assert result["analysis"]["summary"] == "上游摘要"
+
+    def test_still_errors_without_any_text(self):
+        assert DocAnalyzerAgent().process({"statistics": {}})["status"] == "error"
+
+
+# ---------------------------------------------------------------------------
+# AgentCoordinator 编排模式
+# ---------------------------------------------------------------------------
+
+
+class _StubRoleAgent:
+    """按角色返回不同结果结构的桩智能体。"""
+
+    def __init__(self, role, calls):
+        self.role = role
+        self.calls = calls
+
+    def process(self, input_data):
+        self.calls.append((self.role, dict(input_data)))
+        if self.role == AgentRole.QA.value:
+            if input_data.get("stage") == "retrieve":
+                return {
+                    "status": "success",
+                    "agent": self.role,
+                    "retrieved_context": input_data.get("retrieval_context", ""),
+                    "sources": [],
+                }
+            return {"status": "success", "agent": self.role, "answer": "编排生成答案"}
+        if self.role == AgentRole.DOC_ANALYZER.value:
+            return {
+                "status": "success",
+                "agent": self.role,
+                "analysis": {"summary": "摘要", "keywords": [], "topics": []},
+            }
+        return {"status": "success", "agent": self.role}
+
+
+@pytest.fixture
+def stub_coordinator(monkeypatch):
+    """把协调器的智能体来源换成桩，避免依赖真实 LLM / 推荐服务。"""
+    calls = []
+    monkeypatch.setattr(AgentCoordinator, "_initialized", True)
+    monkeypatch.setattr(
+        AgentCoordinator,
+        "get_agent",
+        classmethod(lambda cls, role: _StubRoleAgent(role, calls)),
+    )
+    return calls
+
+
+class TestProcessOrchestrated:
+    def test_result_shape(self, stub_coordinator):
+        result = asyncio.run(
+            AgentCoordinator.process_orchestrated(
+                "对比人工智能和计算机专业",
+                {"retrieval_context": "证据", "sources": [{"page": 1}]},
+            )
+        )
+
+        assert result["mode"] == "orchestrate"
+        assert result["orchestration"] == "dag"
+        assert result["answer"] == "编排生成答案"
+        assert result["final_result"]["status"] == "success"
+        assert [task["name"] for task in result["plan"]["subtasks"]] == [
+            "检索信息",
+            "分析对比",
+            "生成答案",
+        ]
+        assert result["plan"]["final_task"] == result["plan"]["subtasks"][-1]["id"]
+        assert set(result["execution"]) == {task["id"] for task in result["plan"]["subtasks"]}
+
+    def test_seeds_retrieval_context_into_subtasks(self, stub_coordinator):
+        asyncio.run(
+            AgentCoordinator.process_orchestrated(
+                "对比人工智能和计算机专业", {"retrieval_context": "证据"}
+            )
+        )
+        # 每个节点的入参都带上了主链路检索结果，检索节点据此透传证据。
+        assert all(payload["retrieval_context"] == "证据" for _, payload in stub_coordinator)
+
+    def test_generates_answer_when_sink_has_none(self, stub_coordinator):
+        # 普通提问的编排计划只有一个检索节点，必须用证据补一次生成。
+        result = asyncio.run(
+            AgentCoordinator.process_orchestrated("学分要求是多少", {"retrieval_context": "证据"})
+        )
+
+        assert result["answer"] == "编排生成答案"
+        assert len(result["plan"]["subtasks"]) == 1
+
+    def test_returns_empty_answer_without_evidence(self, stub_coordinator):
+        result = asyncio.run(AgentCoordinator.process_orchestrated("学分要求是多少", {}))
+
+        assert result["answer"] == ""
+        assert result["mode"] == "orchestrate"
+
+    def test_failed_task_does_not_raise(self, monkeypatch):
+        monkeypatch.setattr(AgentCoordinator, "_initialized", True)
+
+        class _Boom:
+            def process(self, input_data):
+                raise RuntimeError("智能体崩溃")
+
+        monkeypatch.setattr(AgentCoordinator, "get_agent", classmethod(lambda cls, role: _Boom()))
+
+        result = asyncio.run(
+            AgentCoordinator.process_orchestrated("对比A和B", {"retrieval_context": "证据"})
+        )
+
+        assert result["mode"] == "orchestrate"
+        assert result["answer"] == ""

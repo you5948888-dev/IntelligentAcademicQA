@@ -50,17 +50,28 @@ class ConversationContext:
 class ConversationMemory:
     """对话记忆管理器"""
 
-    def __init__(self, max_short_term: int = 10, max_tokens: int = 4000):
+    def __init__(
+        self,
+        max_short_term: int = 10,
+        max_tokens: int = 4000,
+        max_conversations: int = 100,
+        max_messages_per_conversation: int = 50,
+    ):
         """初始化
 
         Args:
             max_short_term: 短期记忆最大轮数
             max_tokens: 上下文最大token数
+            max_conversations: 全局会话数上限（超出后按 FIFO 淘汰最旧会话）
+            max_messages_per_conversation: 单会话消息数上限（超出后截断最旧消息）
         """
         self.max_short_term = max_short_term
         self.max_tokens = max_tokens
+        # 容量上限：长驻服务不能无限增长，超出即淘汰/截断最旧数据。
+        self.max_conversations = max_conversations
+        self.max_messages_per_conversation = max_messages_per_conversation
 
-        # 对话上下文存储
+        # 对话上下文存储（dict 保持插入顺序，便于按 FIFO 淘汰最旧会话）
         self.conversations: Dict[str, ConversationContext] = {}
 
         # 短期记忆（当前对话）
@@ -73,6 +84,10 @@ class ConversationMemory:
     ) -> ConversationContext:
         """获取或创建对话上下文"""
         if conversation_id not in self.conversations:
+            if len(self.conversations) >= self.max_conversations:
+                oldest = next(iter(self.conversations))
+                del self.conversations[oldest]
+                logger.debug(f"会话数达上限，淘汰最旧会话: {oldest}")
             self.conversations[conversation_id] = ConversationContext(
                 conversation_id=conversation_id,
                 user_id=user_id,
@@ -96,6 +111,9 @@ class ConversationMemory:
         )
 
         context.messages.append(message)
+        # 单会话消息数超限时截断最旧消息，保证历史长度有界。
+        if len(context.messages) > self.max_messages_per_conversation:
+            del context.messages[: len(context.messages) - self.max_messages_per_conversation]
         context.updated_at = datetime.now()
 
         # 添加到短期记忆
@@ -207,6 +225,36 @@ class ConversationMemory:
                     break
 
         return query
+
+    def get_history(self, conversation_id: str, max_turns: int = 5) -> List[Dict[str, str]]:
+        """获取可直接喂给检索/生成链路的历史消息。
+
+        与 get_context_messages 的区别：角色按主链路约定归一为 user / ai，
+        并按时间正序返回，末尾即最近一轮。
+
+        Args:
+            conversation_id: 会话ID
+            max_turns: 最多返回多少轮（一轮含 user + ai 两条）
+
+        Returns:
+            形如 [{"role": "user", "content": ...}, {"role": "ai", "content": ...}]
+        """
+        context = self.get_or_create_context(conversation_id)
+        recent = context.messages[-max_turns * 2 :]
+
+        history = []
+        for msg in recent:
+            role = "user" if msg.role == "user" else "ai"
+            history.append({"role": role, "content": msg.content})
+        return history
+
+    def record_turn(self, conversation_id: str, query: str, answer: str) -> None:
+        """记录一轮完整问答（用户问题 + 模型回答）。
+
+        主问答链路在流式输出结束后调用，使下一轮问题可以理解上下文。
+        """
+        self.add_message(conversation_id, "user", query)
+        self.add_message(conversation_id, "ai", answer)
 
     def clear_conversation(self, conversation_id: str) -> None:
         """清空对话"""

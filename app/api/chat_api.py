@@ -9,10 +9,14 @@ from pydantic import BaseModel, Field
 
 from ..core import get_logger
 from ..core.simple_llm_factory import create_llm, list_available_models
+from ..memory.conversation_memory import conversation_memory
 
 logger = get_logger(__name__)
 
 router = APIRouter(tags=["问答"])
+
+# 用户问题长度上限，与根目录 app.py 的 /chat/stream 校验保持一致。
+MAX_QUERY_LENGTH = 512
 
 
 class ChatRequest(BaseModel):
@@ -27,30 +31,36 @@ class ChatRequest(BaseModel):
 @router.post("/chat/stream")
 async def chat_stream(request: ChatRequest):
     """流式问答接口"""
+    query = request.query.strip()
+    if not query:
+        raise HTTPException(status_code=400, detail="问题不能为空")
+    if len(query) > MAX_QUERY_LENGTH:
+        raise HTTPException(status_code=400, detail=f"问题过长，请控制在{MAX_QUERY_LENGTH}字以内")
+
+    # 获取LLM（根据请求中的model参数或默认配置）
     try:
-        # 获取LLM（根据请求中的model参数或默认配置）
         create_llm(request.model)
+    except Exception:
+        logger.exception("模型切换失败")
+        raise HTTPException(status_code=500, detail="模型服务暂不可用，请稍后重试") from None
 
-        # 导入RAG流程
-        from ..rag_eval_cache import invoke_rag
+    # 复用根目录的流式问答封装（app.py / rag.py 也用它），保证两条入口行为一致。
+    from rag_eval_cache import invoke_rag
 
-        # 构建输入
+    conversation_id = request.conversation_id or 1
+    # 真实多轮历史来自对话记忆，使追问能够继承上文。
+    history = conversation_memory.get_history(conversation_id)
 
-        # 流式返回
-        async def generate():
-            async for chunk in invoke_rag(
-                query=request.query,
-                conversation_id=request.conversation_id or 1,
-                history=[],
-                options=request.options,
-            ):
-                yield f"data: {chunk}\n\n"
+    async def stream():
+        async for chunk in invoke_rag(
+            query=query,
+            conversation_id=conversation_id,
+            history=history,
+            options=request.options,
+        ):
+            yield f"data: {chunk}\n\n"
 
-        return StreamingResponse(generate(), media_type="text/event-stream")
-
-    except Exception as e:
-        logger.error(f"问答失败: {e}")
-        raise HTTPException(status_code=500, detail=str(e)) from e
+    return StreamingResponse(stream(), media_type="text/event-stream")
 
 
 @router.get("/models/available")

@@ -61,6 +61,11 @@ class AgentRouter:
         "物联网",
     ]
 
+    # 协作编排模式：sequential=顺序协作（默认），dag=依赖图分层并行编排（可选开关）
+    ORCHESTRATION_SEQUENTIAL = "sequential"
+    ORCHESTRATION_DAG = "dag"
+    ORCHESTRATION_MODES = (ORCHESTRATION_SEQUENTIAL, ORCHESTRATION_DAG)
+
     @classmethod
     def should_use_agents(cls, query: str) -> bool:
         """判断是否使用多智能体。
@@ -155,6 +160,43 @@ class AgentRouter:
         """
         config = get_config("multi_agent", {})
         return config.get("enabled_agents", ["qa"])
+
+    @classmethod
+    def get_orchestration(cls) -> str:
+        """获取多智能体协作编排模式。
+
+        - sequential：顺序协作（协调器按固定顺序调用 QA/审核/推荐）
+        - dag：依赖图分层并行编排（TaskOrchestrator）
+
+        Returns:
+            编排模式；配置缺失或取值非法时回退为 sequential。
+        """
+        mode = get_config("multi_agent.orchestration", cls.ORCHESTRATION_SEQUENTIAL)
+        if mode not in cls.ORCHESTRATION_MODES:
+            logger.warning(f"未知的编排模式 {mode!r}，回退为 {cls.ORCHESTRATION_SEQUENTIAL}")
+            return cls.ORCHESTRATION_SEQUENTIAL
+        return str(mode)
+
+    @classmethod
+    def get_execution_plan(cls, query: str) -> Dict[str, Any]:
+        """生成本次问答的执行计划。
+
+        主问答链路（rag_eval_cache.invoke_rag）只依赖这里的 use_agents 决定走
+        纯 RAG 生成还是多智能体，因此这是「多智能体开关」在主链路上的唯一判据。
+
+        Args:
+            query: 用户问题
+
+        Returns:
+            执行计划，含 use_agents / mode / orchestration / complexity / enabled_agents
+        """
+        return {
+            "use_agents": cls.should_use_agents(query),
+            "mode": get_config("multi_agent.mode", "auto"),
+            "orchestration": cls.get_orchestration(),
+            "complexity": round(cls.calculate_complexity(query), 2),
+            "enabled_agents": cls.get_enabled_agents(),
+        }
 
     @classmethod
     def get_routing_info(cls, query: str) -> Dict[str, Any]:

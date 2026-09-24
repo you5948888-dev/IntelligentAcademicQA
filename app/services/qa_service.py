@@ -68,6 +68,58 @@ class QAService:
             raise ExceptionFactory.wrap_exception(e) from e
 
     @staticmethod
+    async def answer_question_async(
+        query: str,
+        conversation_id: int | None = None,
+        retrieval_context: str = "",
+        sources: list | None = None,
+        options: dict | None = None,
+        history: list | None = None,
+    ) -> Dict[str, Any]:
+        """异步回答问题（主问答链路入口）。
+
+        与 answer_question 的差别：先取执行计划，再决定协作方式——
+        sequential 走顺序协作（process_complex），dag 走依赖图编排（process_orchestrated）。
+
+        Args:
+            query: 用户问题
+            conversation_id: 对话ID
+            retrieval_context: 主链路已检索好的上下文（编排各节点共享）
+            sources: 来源列表
+            options: 检索选项
+            history: 多轮对话历史
+
+        Returns:
+            回答结果（含 mode / answer / execution_plan）
+        """
+        try:
+            context = {
+                "conversation_id": conversation_id,
+                "retrieval_context": retrieval_context,
+                "sources": sources or [],
+                "options": options or {},
+                "history": history or [],
+            }
+
+            plan = AgentRouter.get_execution_plan(query)
+            if not plan["use_agents"]:
+                result = AgentCoordinator.process_simple(query, context)
+            elif plan["orchestration"] == AgentRouter.ORCHESTRATION_DAG:
+                result = await AgentCoordinator.process_orchestrated(query, context)
+            else:
+                result = AgentCoordinator.process_complex(query, context)
+
+            result["execution_plan"] = plan
+
+            logger.info(f"异步问答完成: mode={result.get('mode')}, query={query[:50]}...")
+
+            return result
+
+        except Exception:
+            logger.exception("异步问答失败")
+            raise
+
+    @staticmethod
     def get_routing_info(query: str) -> Dict[str, Any]:
         """获取路由信息（用于调试）。
 

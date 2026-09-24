@@ -14,6 +14,7 @@ from .api.agent_api import router as agent_router
 from .api.auth_api import router as auth_router
 from .api.chat_api import router as chat_router
 from .api.conversation_api import router as conversation_router
+from .api.enterprise_api import router as enterprise_router
 from .api.evaluation_api import router as evaluation_router
 from .api.feedback_api import router as feedback_router
 from .api.knowledge_base_api import router as knowledge_base_router
@@ -126,6 +127,7 @@ def create_app() -> FastAPI:
     app.include_router(advanced_router)
     app.include_router(evaluation_router)
     app.include_router(profile_router)
+    app.include_router(enterprise_router)
 
     # 静态文件
     app.mount("/static", StaticFiles(directory="templates"), name="static")
