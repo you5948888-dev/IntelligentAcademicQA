@@ -98,6 +98,38 @@ class KnowledgeBaseService:
         cls.STORAGE_DIR.mkdir(parents=True, exist_ok=True)
         (cls.STORAGE_DIR / "files").mkdir(exist_ok=True)
         (cls.STORAGE_DIR / "versions").mkdir(exist_ok=True)
+        cls._ensure_metadata_columns()
+
+    @classmethod
+    def _ensure_metadata_columns(cls):
+        """幂等迁移：为旧数据库的 documents 表补齐元数据列。"""
+        try:
+            from sqlalchemy import inspect as sa_inspect
+            from sqlalchemy import text
+
+            engine = DatabaseFactory.get_engine()
+            inspector = sa_inspect(engine)
+            if "documents" not in inspector.get_table_names():
+                return
+
+            existing = {col["name"] for col in inspector.get_columns("documents")}
+            missing = {
+                "doc_type": "VARCHAR(50)",
+                "student_level": "VARCHAR(20)",
+                "college": "VARCHAR(100)",
+                "major": "VARCHAR(100)",
+                "tags": "VARCHAR(500)",
+            }
+            pending = {name: typ for name, typ in missing.items() if name not in existing}
+            if not pending:
+                return
+
+            with engine.begin() as conn:
+                for name, typ in pending.items():
+                    conn.execute(text(f"ALTER TABLE documents ADD COLUMN {name} {typ}"))
+            logger.info(f"已为 documents 表补齐元数据列: {', '.join(pending)}")
+        except Exception as e:
+            logger.error(f"检查元数据列失败: {e}")
 
     # ============================================================
     # 文档管理
@@ -296,6 +328,8 @@ class KnowledgeBaseService:
     ) -> Dict[str, Any]:
         """获取文档列表（支持多维度过滤）"""
         try:
+            cls._ensure_metadata_columns()
+
             with DatabaseFactory.session_scope() as session:
                 from sqlalchemy import or_
 
@@ -309,6 +343,19 @@ class KnowledgeBaseService:
                 else:
                     # 默认排除归档
                     query = query.filter(Document.status != DocumentStatus.ARCHIVED.value)
+
+                # 元数据过滤
+                if doc_type:
+                    query = query.filter(Document.doc_type == doc_type)
+                if student_level:
+                    query = query.filter(Document.student_level == student_level)
+                if college:
+                    query = query.filter(Document.college == college)
+                if major:
+                    query = query.filter(Document.major == major)
+                if tags:
+                    for tag in tags:
+                        query = query.filter(Document.tags.ilike(f"%{tag}%"))
 
                 # 全文搜索（简单实现）
                 if search:
@@ -368,6 +415,7 @@ class KnowledgeBaseService:
     def add_tags(cls, doc_id: int, tags: List[str]) -> bool:
         """添加标签"""
         try:
+            cls._ensure_metadata_columns()
             cls._update_metadata(doc_id, DocumentMetadata(tags=tags))
             return True
         except Exception as e:
@@ -393,6 +441,8 @@ class KnowledgeBaseService:
     def get_statistics(cls) -> Dict[str, Any]:
         """获取统计信息"""
         try:
+            cls._ensure_metadata_columns()
+
             with DatabaseFactory.session_scope() as session:
                 from sqlalchemy import func
 
@@ -491,6 +541,7 @@ class KnowledgeBaseService:
     @classmethod
     def _save_to_database(cls, **kwargs) -> int:
         """保存到数据库"""
+        metadata: DocumentMetadata | None = kwargs.pop("metadata", None)
         with DatabaseFactory.session_scope() as session:
             from ..models import Document
 
@@ -500,6 +551,11 @@ class KnowledgeBaseService:
                 file_path=kwargs["file_path"],
                 file_size=kwargs["file_size"],
                 file_type=kwargs["file_type"],
+                doc_type=metadata.doc_type if metadata else None,
+                student_level=metadata.student_level if metadata else None,
+                college=metadata.college if metadata else None,
+                major=metadata.major if metadata else None,
+                tags=",".join(metadata.tags) if metadata and metadata.tags else None,
                 chunk_count=0,
                 status=DocumentStatus.COMPLETED.value,
             )
@@ -509,9 +565,30 @@ class KnowledgeBaseService:
 
     @classmethod
     def _update_metadata(cls, doc_id: int, metadata: DocumentMetadata):
-        """更新元数据"""
-        # 实际应该更新数据库字段
-        logger.info(f"更新元数据: doc_id={doc_id}")
+        """更新元数据（持久化到数据库）"""
+        with DatabaseFactory.session_scope() as session:
+            from ..models import Document
+
+            document = session.query(Document).filter(Document.id == doc_id).first()
+            if not document:
+                raise ExceptionFactory.not_found(f"文档不存在: {doc_id}")
+
+            # 仅覆盖显式提供的字段，保留未指定字段
+            if metadata.doc_type and metadata.doc_type != "other":
+                document.doc_type = metadata.doc_type
+            if metadata.student_level and metadata.student_level != "all":
+                document.student_level = metadata.student_level
+            if metadata.college:
+                document.college = metadata.college
+            if metadata.major:
+                document.major = metadata.major
+            if metadata.tags:
+                existing = set(document.tags.split(",")) if document.tags else set()
+                merged = existing | set(metadata.tags)
+                document.tags = ",".join(sorted(merged))
+
+            document.updated_at = datetime.now()
+            logger.info(f"更新元数据: doc_id={doc_id}")
 
     @classmethod
     def _create_version(cls, doc_id: int, file_path: Path, file_size: int, version: int = 1):

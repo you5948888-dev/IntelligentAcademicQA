@@ -20,6 +20,11 @@ class Document(Base):
     file_path = Column(String(500), nullable=False)
     file_size = Column(Integer, nullable=True)  # 文件大小（字节）
     file_type = Column(String(50), nullable=True)  # 文件类型
+    doc_type = Column(String(50), nullable=True)  # 文档类型（培养方案等）
+    student_level = Column(String(20), nullable=True)  # 学生层次
+    college = Column(String(100), nullable=True)  # 学院
+    major = Column(String(100), nullable=True)  # 专业
+    tags = Column(String(500), nullable=True)  # 标签（逗号分隔）
     chunk_count = Column(Integer, default=0)  # 切块数量
     status = Column(String(20), default="pending")  # pending, processing, completed, failed
     error_message = Column(Text, nullable=True)
@@ -42,6 +47,11 @@ class Document(Base):
             "file_path": self.file_path,
             "file_size": self.file_size,
             "file_type": self.file_type,
+            "doc_type": self.doc_type,
+            "student_level": self.student_level,
+            "college": self.college,
+            "major": self.major,
+            "tags": self.tags.split(",") if self.tags else [],
             "chunk_count": self.chunk_count,
             "status": self.status,
             "error_message": self.error_message,

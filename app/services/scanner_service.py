@@ -225,15 +225,30 @@ class KnowledgeBaseScanner:
         return metadata
 
     def _get_indexed_files(self) -> Set[str]:
-        """获取已索引文件的哈希集合"""
+        """获取已索引文件的哈希集合（数据库 + 扫描状态）。"""
+        indexed: Set[str] = set()
+
+        # 数据库中的文档（以存储副本路径计算）
         try:
             with DatabaseFactory.session_scope() as session:
                 documents = session.query(Document).all()
-                return {
+                indexed.update(
                     self._calculate_hash(Path(doc.file_path)) for doc in documents if doc.file_path
-                }
+                )
         except Exception:
-            return set()
+            pass
+
+        # 合并上次扫描状态（原始文件路径哈希，用于增量检测）
+        try:
+            state_path = Path(self.STATE_FILE)
+            if state_path.exists():
+                with open(state_path) as f:
+                    state = json.load(f)
+                indexed.update(state.get("files", {}).keys())
+        except Exception:
+            pass
+
+        return indexed
 
     def _index_file(self, file_info: Dict[str, Any]) -> None:
         """索引单个文件"""
@@ -292,6 +307,7 @@ class KnowledgeBaseScanner:
             "files": {f["hash"]: f["path"] for f in files},
         }
 
+        self.state = state
         with open(state_path, "w") as f:
             json.dump(state, f, indent=2)
 
