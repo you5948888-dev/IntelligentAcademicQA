@@ -39,7 +39,7 @@ def state_path(tmp_path, monkeypatch):
 class TestLoadState:
     def test_default_when_missing(self, state_path):
         scanner = KnowledgeBaseScanner(scan_dir=str(tmp_path_for(state_path)))
-        assert scanner.state == {"last_scan": None, "files": {}}
+        assert scanner.state == {"last_scan": None, "files": []}
 
     def test_load_existing(self, state_path):
         state_path.write_text(json.dumps({"last_scan": "2026-01-01", "files": {"a": "b"}}))
@@ -57,7 +57,7 @@ class TestSaveState:
         files = [{"hash": "h1", "path": "a.txt"}]
         scanner._save_state(files)
         saved = json.loads(state_path.read_text())
-        assert saved["files"] == {"h1": "a.txt"}
+        assert saved["files"] == ["a.txt"]
         assert "last_scan" in saved
 
 
@@ -124,39 +124,44 @@ class TestCalculateHash:
         assert scanner._calculate_hash(f1) != scanner._calculate_hash(f2)
 
 
-class TestGetIndexedFiles:
+class TestGetRegisteredPaths:
     def test_uninitialized_db_returns_empty(self, monkeypatch):
         # 未初始化数据库时优雅降级
         scanner = KnowledgeBaseScanner(scan_dir=".")
-        assert scanner._get_indexed_files() == set()
+        assert scanner._get_registered_paths() == set()
+
+    def test_merges_state_paths(self, state_path, tmp_path):
+        state_path.write_text(json.dumps({"last_scan": None, "files": [str(tmp_path / "a.txt")]}))
+        scanner = KnowledgeBaseScanner(scan_dir=".")
+        assert str((tmp_path / "a.txt").resolve()) in scanner._get_registered_paths()
 
 
 class TestScanAndIndex:
-    def test_no_index_when_auto_index_false(self, tmp_path, monkeypatch):
+    def test_no_register_when_auto_index_false(self, tmp_path, monkeypatch):
         scan_dir = tmp_path / "kb"
         scan_dir.mkdir()
         (scan_dir / "政策规定.txt").write_text("内容")
         scanner = KnowledgeBaseScanner(scan_dir=str(scan_dir), auto_index=False)
-        monkeypatch.setattr(scanner, "_get_indexed_files", lambda: set())
+        monkeypatch.setattr(scanner, "_get_registered_paths", lambda: set())
         result = scanner.scan_and_index()
         assert result["total_files"] == 1
         assert result["new_files"] == 1
         assert result["success"] == 0
         assert result["skipped"] == 0
 
-    def test_incremental_skip_indexed(self, tmp_path, monkeypatch):
+    def test_incremental_skip_registered(self, tmp_path, monkeypatch):
         scan_dir = tmp_path / "kb"
         scan_dir.mkdir()
         (scan_dir / "通知.txt").write_text("内容")
         scanner = KnowledgeBaseScanner(scan_dir=str(scan_dir), auto_index=False)
         files = scanner._scan_files()
-        indexed = {f["hash"] for f in files}
-        monkeypatch.setattr(scanner, "_get_indexed_files", lambda: indexed)
+        registered = {f["key"] for f in files}
+        monkeypatch.setattr(scanner, "_get_registered_paths", lambda: registered)
         result = scanner.scan_and_index()
         assert result["new_files"] == 0
         assert result["skipped"] == 1
 
-    def test_full_flow_indexes_and_persists(self, db, tmp_path, monkeypatch):
+    def test_full_flow_registers_and_persists(self, db, tmp_path, monkeypatch):
         monkeypatch.chdir(tmp_path)
         scan_dir = tmp_path / "kb"
         scan_dir.mkdir()
@@ -176,13 +181,16 @@ class TestScanAndIndex:
         assert second["new_files"] == 0
         assert second["skipped"] == 1
 
-        # 文档已入库
+        # 文档已登记为待索引，且指向知识库原始文件（不再复制副本）
         from app.models import Document
 
         with DatabaseFactory.session_scope() as session:
             doc = session.query(Document).first()
             assert doc is not None
-            assert doc.status == "completed"
+            assert doc.status == "pending"
+            assert doc.chunk_count == 0
+            assert Path(doc.file_path) == scan_dir / "奖学金申请办法.txt"
+            assert doc.doc_type == "other"
 
 
 class TestGetScanStatus:
@@ -204,6 +212,6 @@ class TestGlobals:
 
         stub = KnowledgeBaseScanner(scan_dir="nonexistent_scan_dir_xyz", auto_index=False)
         monkeypatch.setattr(scanner_service, "_scanner", stub)
-        monkeypatch.setattr(stub, "_get_indexed_files", lambda: set())
+        monkeypatch.setattr(stub, "_get_registered_paths", lambda: set())
         result = scan_knowledge_base()
         assert result["total_files"] == 0

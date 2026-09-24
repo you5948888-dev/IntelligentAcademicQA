@@ -89,15 +89,14 @@ class DocumentVersion:
 class KnowledgeBaseService:
     """企业级知识库服务"""
 
-    # 文件存储目录
-    STORAGE_DIR = Path("data/knowledge_base")
+    # 上传文件落盘目录，必须与 indexing.UPLOAD_DIR 指向同一位置：
+    # 只有位于知识库目录内，/reindex 全量重建向量库时才会把上传文件一起索引进来。
+    UPLOAD_DIR = Path("knowledge_base/uploads")
 
     @classmethod
     def init_storage(cls):
         """初始化存储"""
-        cls.STORAGE_DIR.mkdir(parents=True, exist_ok=True)
-        (cls.STORAGE_DIR / "files").mkdir(exist_ok=True)
-        (cls.STORAGE_DIR / "versions").mkdir(exist_ok=True)
+        cls.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
         cls._ensure_metadata_columns()
 
     @classmethod
@@ -173,17 +172,12 @@ class KnowledgeBaseService:
                 if not metadata.major:
                     metadata.major = detected.get("major")
 
-            # 2. 生成文件ID和路径
-            file_id = cls._generate_file_id()
-            file_ext = Path(filename).suffix
-            stored_name = f"{file_id}{file_ext}"
-            file_path = cls.STORAGE_DIR / "files" / stored_name
+            # 2. 落盘到知识库上传目录（与 indexing.UPLOAD_DIR 一致），
+            #    这样 /reindex 全量重建向量库时上传的文件不会被漏掉。
+            file_ext = Path(filename).suffix.lower()
+            file_path = cls._store_upload(filename, file_content)
 
-            # 3. 保存文件
-            with open(file_path, "wb") as f:
-                f.write(file_content)
-
-            # 4. 保存到数据库
+            # 3. 保存到数据库（索引成功前状态保持 pending，不再直接谎报 completed）
             doc_id = cls._save_to_database(
                 filename=filename,
                 file_path=str(file_path),
@@ -192,13 +186,13 @@ class KnowledgeBaseService:
                 metadata=metadata,
             )
 
-            # 5. 创建初始版本
+            # 4. 创建初始版本
             cls._create_version(doc_id, file_path, len(file_content))
 
-            # 6. 异步索引
-            cls._index_document(doc_id)
+            # 5. 建立向量索引（解析 + 切块 + embedding），失败只标记状态，不阻断上传
+            status, chunk_count, error_message = cls._index_document(doc_id)
 
-            logger.info(f"文档上传成功: {filename}")
+            logger.info(f"文档上传成功: {filename} (status={status}, chunks={chunk_count})")
 
             return {
                 "id": doc_id,
@@ -210,12 +204,17 @@ class KnowledgeBaseService:
                 "major": metadata.major,
                 "tags": metadata.tags,
                 "version": 1,
-                "status": "completed",
+                "status": status,
+                "chunk_count": chunk_count,
+                "error_message": error_message,
             }
 
         except Exception as e:
-            logger.error(f"文档上传失败: {e}")
-            raise ExceptionFactory.database_error(f"文档上传失败: {e}") from e
+            # 内部细节只进日志，返回给前端的是通用业务文案
+            logger.exception(f"文档上传失败: {e}")
+            raise ExceptionFactory.database_error(
+                "文档上传失败，请检查文件格式或查看服务端日志"
+            ) from e
 
     @classmethod
     def update_document(
@@ -228,6 +227,9 @@ class KnowledgeBaseService:
         """更新文档（创建新版本）"""
         try:
             cls.init_storage()
+
+            old_source_file = ""
+            new_source_file = ""
 
             with DatabaseFactory.session_scope() as session:
                 from ..models import Document
@@ -242,18 +244,15 @@ class KnowledgeBaseService:
 
                 # 如果有新文件，创建新版本
                 if file_content:
-                    # 保存新文件
-                    file_id = cls._generate_file_id()
-                    file_ext = Path(filename or document.filename).suffix
-                    stored_name = f"{file_id}{file_ext}"
-                    file_path = cls.STORAGE_DIR / "files" / stored_name
+                    old_source_file = Path(document.file_path).name
 
-                    with open(file_path, "wb") as f:
-                        f.write(file_content)
+                    file_path = cls._store_upload(filename or document.filename, file_content)
+                    new_source_file = file_path.name
 
                     # 更新数据库
                     document.file_path = str(file_path)
                     document.file_size = len(file_content)
+                    document.file_type = file_path.suffix.lower()
                     if filename:
                         document.filename = filename
 
@@ -263,7 +262,13 @@ class KnowledgeBaseService:
 
                     document.updated_at = datetime.now()
 
-                return document.to_dict()
+            if file_content:
+                # 换文件后必须先清掉旧文件的向量，否则旧内容仍会被检索命中
+                if old_source_file and old_source_file != new_source_file:
+                    cls._remove_from_vectorstore(old_source_file)
+                cls._index_document(doc_id)
+
+            return cls.get_document(doc_id)
 
         except Exception as e:
             if isinstance(e, Exception):
@@ -280,12 +285,16 @@ class KnowledgeBaseService:
             soft_delete: 软删除（标记为归档）
         """
         try:
+            source_file = ""
+
             with DatabaseFactory.session_scope() as session:
                 from ..models import Document
 
                 document = session.query(Document).filter(Document.id == doc_id).first()
                 if not document:
                     raise ExceptionFactory.not_found(f"文档不存在: {doc_id}")
+
+                source_file = Path(document.file_path).name
 
                 if soft_delete:
                     # 软删除
@@ -299,7 +308,10 @@ class KnowledgeBaseService:
                     session.delete(document)
                     logger.info(f"文档已删除: {doc_id}")
 
-                return True
+            # 数据库提交成功后再清理向量：归档/删除的文档不应再出现在检索结果里
+            cls._remove_from_vectorstore(source_file)
+
+            return True
 
         except Exception as e:
             if isinstance(e, Exception):
@@ -483,15 +495,6 @@ class KnowledgeBaseService:
     # ============================================================
 
     @classmethod
-    def _generate_file_id(cls) -> str:
-        """生成文件ID"""
-        import os
-
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        random_hex = os.urandom(4).hex()
-        return f"{timestamp}_{random_hex}"
-
-    @classmethod
     def _auto_detect_metadata(cls, filename: str, content: bytes) -> Dict[str, Any]:
         """自动识别元数据"""
         metadata = {}
@@ -557,7 +560,7 @@ class KnowledgeBaseService:
                 major=metadata.major if metadata else None,
                 tags=",".join(metadata.tags) if metadata and metadata.tags else None,
                 chunk_count=0,
-                status=DocumentStatus.COMPLETED.value,
+                status=DocumentStatus.PENDING.value,
             )
             session.add(document)
             session.flush()
@@ -603,19 +606,201 @@ class KnowledgeBaseService:
         return 1
 
     @classmethod
-    def _index_document(cls, doc_id: int):
-        """索引文档"""
-        try:
-            with DatabaseFactory.session_scope() as session:
-                from ..models import Document
+    def _index_document(cls, doc_id: int) -> tuple[str, int, str | None]:
+        """把文档真正写进向量库，并回填真实切块数与状态。
 
-                document = session.query(Document).filter(Document.id == doc_id).first()
-                if document:
+        返回 (status, chunk_count, error_message)。索引失败不抛异常：文件已经落盘，
+        调用方（上传接口）不应该因为 embedding 不可用就整单失败，可通过 /reindex 重试。
+        """
+        with DatabaseFactory.session_scope() as session:
+            from ..models import Document
+
+            document = session.query(Document).filter(Document.id == doc_id).first()
+            if not document:
+                return DocumentStatus.FAILED.value, 0, f"文档不存在: {doc_id}"
+
+            file_path = Path(document.file_path)
+            extra_metadata = {
+                "college": document.college,
+                "major": document.major,
+                "doc_type": document.doc_type,
+                "student_level": document.student_level,
+                "source_file": file_path.name,
+            }
+
+        chunk_count = 0
+        status = DocumentStatus.COMPLETED.value
+        error_message: str | None = None
+
+        try:
+            # 同一来源重复索引前先清掉旧切块，避免向量库出现重复内容
+            cls._remove_from_vectorstore(file_path.name)
+            chunk_count = cls._ingest_file(file_path, extra_metadata)
+            if chunk_count <= 0:
+                status = DocumentStatus.FAILED.value
+                error_message = "未解析到有效文本内容"
+        except Exception as exc:
+            status = DocumentStatus.FAILED.value
+            # 内部异常细节只进日志，落库/返回给前端的是通用文案
+            error_message = "文档解析或向量化失败，请检查文件格式或查看服务端日志"
+            logger.warning(f"文档索引失败: doc_id={doc_id}, file={file_path.name}, error={exc}")
+
+        with DatabaseFactory.session_scope() as session:
+            from ..models import Document
+
+            document = session.query(Document).filter(Document.id == doc_id).first()
+            if document:
+                document.status = status
+                document.chunk_count = chunk_count
+                document.error_message = error_message
+                document.updated_at = datetime.now()
+
+        if status == DocumentStatus.COMPLETED.value:
+            logger.info(f"文档索引完成: {file_path.name} ({chunk_count} 个切块)")
+        return status, chunk_count, error_message
+
+    @classmethod
+    def _store_upload(cls, filename: str, file_content: bytes) -> Path:
+        """把上传内容落盘到知识库上传目录，重名时自动追加序号。"""
+        cls.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+
+        safe_name = Path(filename).name
+        target = cls.UPLOAD_DIR / safe_name
+        index = 1
+        while target.exists():
+            target = cls.UPLOAD_DIR / f"{Path(safe_name).stem}_{index}{Path(safe_name).suffix}"
+            index += 1
+
+        target.write_bytes(file_content)
+        return target
+
+    @classmethod
+    def _ingest_file(cls, file_path: Path, extra_metadata: Dict[str, Any]) -> int:
+        """调用底层索引器把文件写入向量库，返回切块数。
+
+        刻意保留成独立方法：真实 embedding 依赖本地 BGE 模型，单测通过替换本方法
+        保持确定性，不引入模型和 Chroma 依赖。
+        """
+        from indexing import ingest_uploaded_files
+
+        stats = ingest_uploaded_files([file_path], extra_metadata=extra_metadata)
+        return int(stats.get("document_count") or 0)
+
+    @classmethod
+    def _remove_from_vectorstore(cls, source_file: str) -> int:
+        """按来源文件名清理向量切块；向量库不可用时只记日志，不阻断文档管理。"""
+        if not source_file:
+            return 0
+        try:
+            from indexing import remove_documents_by_source
+
+            removed = remove_documents_by_source(source_file)
+        except Exception as exc:
+            logger.warning(f"清理向量失败: source_file={source_file}, error={exc}")
+            return 0
+
+        if removed:
+            logger.info(f"已清理向量切块: {source_file} ({removed} 条)")
+        return removed
+
+    @classmethod
+    def _clear_vectorstore(cls) -> int:
+        """清空向量库全部切块，返回清理条数。"""
+        try:
+            from indexing import clear_vectorstore
+
+            return clear_vectorstore()
+        except Exception as exc:
+            logger.warning(f"清空向量库失败: {exc}")
+            return 0
+
+    @classmethod
+    def _backfill_chunk_counts(cls) -> Dict[str, int]:
+        """用向量库的真实切块数回填文档表，替换掉历史遗留的估算值。"""
+        try:
+            from indexing import count_chunks_by_source
+
+            counts = count_chunks_by_source()
+        except Exception as exc:
+            logger.warning(f"统计向量切块失败: {exc}")
+            counts = {}
+
+        with DatabaseFactory.session_scope() as session:
+            from ..models import Document
+
+            documents = session.query(Document).all()
+            for document in documents:
+                chunk_count = counts.get(Path(document.file_path).name, 0)
+                document.chunk_count = chunk_count
+                if chunk_count and document.status != DocumentStatus.ARCHIVED.value:
                     document.status = DocumentStatus.COMPLETED.value
-                    document.chunk_count = 10  # 模拟
-                    logger.info(f"文档索引完成: {document.filename}")
-        except Exception as e:
-            logger.error(f"文档索引失败: {e}")
+                    document.error_message = None
+            total = len(documents)
+
+        return {"documents": total, "indexed_sources": len(counts)}
+
+    @classmethod
+    def reindex_all(cls) -> Dict[str, Any]:
+        """清空并重建整个知识库的向量索引，随后回填文档表。
+
+        上传文件（knowledge_base/uploads）在目录里看不出用户选择过的学院/专业，
+        因此按文档表登记的信息逐个覆盖元数据；每次重建还顺带清掉已删除文档的残留向量。
+        """
+        from indexing import KNOWLEDGE_BASE_DIR, SUPPORTED_EXTENSIONS
+
+        files = [
+            path
+            for path in sorted(Path(KNOWLEDGE_BASE_DIR).rglob("*"))
+            if path.is_file() and path.suffix.lower() in SUPPORTED_EXTENSIONS
+        ]
+
+        metadata_by_source = {}
+        with DatabaseFactory.session_scope() as session:
+            from ..models import Document
+
+            for document in session.query(Document).all():
+                if document.status == DocumentStatus.ARCHIVED.value:
+                    continue
+                metadata_by_source[Path(document.file_path).name] = {
+                    "college": document.college,
+                    "major": document.major,
+                    "doc_type": document.doc_type,
+                    "student_level": document.student_level,
+                }
+
+        def resolve_metadata(path: Path) -> Dict[str, Any] | None:
+            metadata = dict(metadata_by_source.get(path.name) or {})
+            metadata["source_file"] = path.name
+            return metadata
+
+        removed = cls._clear_vectorstore()
+
+        result: Dict[str, Any] = {
+            "removed_chunks": removed,
+            "total_files": len(files),
+            "indexed_files": 0,
+            "chunk_count": 0,
+            "failed_files": [],
+        }
+
+        if not files:
+            result.update(cls._backfill_chunk_counts())
+            return result
+
+        try:
+            from indexing import ingest_uploaded_files
+
+            stats = ingest_uploaded_files(files, extra_metadata=resolve_metadata)
+            result["indexed_files"] = len(stats.get("uploaded_files") or [])
+            result["chunk_count"] = int(stats.get("document_count") or 0)
+            result["failed_files"] = stats.get("failed_files") or []
+        except Exception as exc:
+            logger.warning(f"重建向量索引失败: {exc}")
+            raise ExceptionFactory.database_error("向量索引重建失败，请查看服务端日志") from exc
+
+        result.update(cls._backfill_chunk_counts())
+        logger.info(f"知识库索引重建完成: {result}")
+        return result
 
     # ============================================================
     # 配置接口

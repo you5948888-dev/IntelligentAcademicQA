@@ -1,5 +1,7 @@
 """app/services/knowledge_base_service.py 企业级知识库服务确定性单测。"""
 
+from pathlib import Path
+
 import pytest
 
 from app.core.database import DatabaseFactory
@@ -28,8 +30,16 @@ def db(monkeypatch):
 
 @pytest.fixture
 def svc(db, tmp_path, monkeypatch):
-    monkeypatch.setattr(KnowledgeBaseService, "STORAGE_DIR", tmp_path / "kb")
+    """知识库服务：落盘目录改到临时目录，向量库读写全部用桩，避免加载 BGE 模型。"""
+    monkeypatch.setattr(KnowledgeBaseService, "UPLOAD_DIR", tmp_path / "uploads")
+    monkeypatch.setattr(KnowledgeBaseService, "_ingest_file", lambda file_path, extra_metadata: 10)
+    monkeypatch.setattr(KnowledgeBaseService, "_remove_from_vectorstore", lambda source_file: 1)
     return KnowledgeBaseService
+
+
+@pytest.fixture
+def svc_upload_dir(svc, tmp_path):
+    return tmp_path / "uploads"
 
 
 class TestUploadDocument:
@@ -199,12 +209,179 @@ class TestConfigLists:
 
 
 class TestInternals:
-    def test_generate_file_id_unique(self, svc):
-        assert svc._generate_file_id() != svc._generate_file_id()
-
     def test_get_latest_version(self, svc):
         assert svc._get_latest_version(1) == 1
 
     def test_ensure_metadata_columns_idempotent(self, svc):
         svc._ensure_metadata_columns()
         svc._ensure_metadata_columns()  # 二次调用无副作用
+
+
+class TestUploadStorage:
+    def test_file_written_to_knowledge_base_uploads(self, svc, svc_upload_dir):
+        result = svc.upload_document("正文内容".encode(), "培养方案.txt")
+        stored = Path(result["file_path"])
+        assert stored.parent == svc_upload_dir
+        assert stored.name == "培养方案.txt"
+        assert stored.read_bytes() == "正文内容".encode()
+
+    def test_duplicate_name_gets_suffix(self, svc, svc_upload_dir):
+        first = svc.upload_document(b"a", "手册.txt")
+        second = svc.upload_document(b"b", "手册.txt")
+        assert Path(first["file_path"]).name == "手册.txt"
+        assert Path(second["file_path"]).name == "手册_1.txt"
+
+    def test_document_path_isolated_from_directory(self, svc, svc_upload_dir):
+        result = svc.upload_document(b"x", "..\\..\\evil.txt")
+        assert Path(result["file_path"]).parent == svc_upload_dir
+
+
+class TestIndexDocument:
+    def test_success_sets_completed_and_chunk_count(self, svc):
+        result = svc.upload_document("正文".encode(), "a.txt")
+        assert result["status"] == DocumentStatus.COMPLETED.value
+        assert result["chunk_count"] == 10
+        assert result["error_message"] is None
+
+    def test_failure_keeps_generic_message(self, svc, monkeypatch):
+        def boom(file_path, extra_metadata):
+            raise RuntimeError("内部错误: 模型路径 /opt/secret 不存在")
+
+        monkeypatch.setattr(KnowledgeBaseService, "_ingest_file", boom)
+        result = svc.upload_document("正文".encode(), "a.txt")
+        assert result["status"] == DocumentStatus.FAILED.value
+        assert result["chunk_count"] == 0
+        # 内部异常细节不落库、不外传
+        assert "secret" not in (result["error_message"] or "")
+        assert svc.get_document(result["id"])["error_message"] == result["error_message"]
+
+    def test_empty_chunks_marks_failed(self, svc, monkeypatch):
+        monkeypatch.setattr(KnowledgeBaseService, "_ingest_file", lambda file_path, meta: 0)
+        result = svc.upload_document("正文".encode(), "a.txt")
+        assert result["status"] == DocumentStatus.FAILED.value
+        assert result["error_message"] == "未解析到有效文本内容"
+
+    def test_reindex_removes_stale_chunks_before_ingest(self, svc, monkeypatch):
+        removed = []
+        monkeypatch.setattr(
+            KnowledgeBaseService,
+            "_remove_from_vectorstore",
+            lambda source_file: removed.append(source_file) or 0,
+        )
+        result = svc.upload_document("正文".encode(), "a.txt")
+        assert removed == [Path(result["file_path"]).name]
+
+
+class TestDeleteCleansVectors:
+    def test_soft_delete_removes_vectors(self, svc, monkeypatch):
+        removed = []
+        monkeypatch.setattr(
+            KnowledgeBaseService,
+            "_remove_from_vectorstore",
+            lambda source_file: removed.append(source_file) or 1,
+        )
+        uploaded = svc.upload_document(b"x", "a.txt")
+        removed.clear()
+        svc.delete_document(uploaded["id"])
+        assert removed == ["a.txt"]
+
+    def test_hard_delete_removes_file_and_vectors(self, svc, monkeypatch):
+        removed = []
+        monkeypatch.setattr(
+            KnowledgeBaseService,
+            "_remove_from_vectorstore",
+            lambda source_file: removed.append(source_file) or 1,
+        )
+        uploaded = svc.upload_document(b"x", "a.txt")
+        removed.clear()
+        svc.delete_document(uploaded["id"], soft_delete=False)
+        assert removed == ["a.txt"]
+        assert not Path(uploaded["file_path"]).exists()
+
+
+class TestUpdateReindex:
+    def test_new_file_reindexes_and_clears_old_vectors(self, svc, monkeypatch):
+        calls = []
+        monkeypatch.setattr(
+            KnowledgeBaseService,
+            "_index_document",
+            classmethod(
+                lambda cls, doc_id: calls.append(("index", doc_id)) or ("completed", 0, None)
+            ),
+        )
+        monkeypatch.setattr(
+            KnowledgeBaseService,
+            "_remove_from_vectorstore",
+            lambda source_file: calls.append(("remove", source_file)) or 1,
+        )
+
+        uploaded = svc.upload_document(b"old", "a.txt")
+        calls.clear()
+
+        updated = svc.update_document(uploaded["id"], file_content=b"new", filename="b.txt")
+
+        assert updated["filename"] == "b.txt"
+        assert updated["file_size"] == 3
+        assert Path(updated["file_path"]).name == "b.txt"
+        assert calls == [("remove", "a.txt"), ("index", uploaded["id"])]
+
+    def test_metadata_only_does_not_reindex(self, svc, monkeypatch):
+        calls = []
+        monkeypatch.setattr(
+            KnowledgeBaseService,
+            "_index_document",
+            classmethod(lambda cls, doc_id: calls.append(doc_id) or ("completed", 0, None)),
+        )
+        uploaded = svc.upload_document(b"x", "a.txt")
+        calls.clear()
+
+        svc.update_document(uploaded["id"], metadata=DocumentMetadata(doc_type="policy"))
+        assert calls == []
+
+
+class TestReindexAll:
+    """reindex_all 用假的 indexing 模块注入，完全不触碰 Chroma / BGE。"""
+
+    def _fake_indexing(self, tmp_path, monkeypatch, counts, files=None):
+        import sys
+        import types
+
+        kb = tmp_path / "knowledge_base"
+        kb.mkdir(exist_ok=True)
+        created = []
+        for name in ["a.txt", "b.txt"] if files is None else files:
+            target = kb / name
+            target.write_text("正文", encoding="utf-8")
+            created.append(target)
+
+        fake = types.ModuleType("indexing")
+        fake.KNOWLEDGE_BASE_DIR = kb
+        fake.SUPPORTED_EXTENSIONS = {".txt", ".pdf"}
+        fake.clear_vectorstore = lambda: 7
+        fake.count_chunks_by_source = lambda: counts
+        fake.ingest_uploaded_files = lambda file_list, extra_metadata=None: {
+            "document_count": 5,
+            "uploaded_files": [p.name for p in file_list],
+        }
+        monkeypatch.setitem(sys.modules, "indexing", fake)
+        return created
+
+    def test_backfills_chunk_counts(self, svc, tmp_path, monkeypatch):
+        uploaded = svc.upload_document("正文".encode(), "a.txt")
+        self._fake_indexing(tmp_path, monkeypatch, counts={Path(uploaded["file_path"]).name: 4})
+
+        result = svc.reindex_all()
+        assert result["removed_chunks"] == 7
+        assert result["chunk_count"] == 5
+        assert result["indexed_sources"] == 1
+        assert svc.get_document(uploaded["id"])["chunk_count"] == 4
+        assert svc.get_document(uploaded["id"])["status"] == DocumentStatus.COMPLETED.value
+
+    def test_empty_knowledge_base_skips_ingest(self, svc, tmp_path, monkeypatch):
+        monkeypatch.setattr(KnowledgeBaseService, "UPLOAD_DIR", tmp_path / "uploads")
+        self._fake_indexing(tmp_path, monkeypatch, counts={}, files=[])
+
+        result = svc.reindex_all()
+        assert result["total_files"] == 0
+        assert result["indexed_files"] == 0
+        assert result["chunk_count"] == 0

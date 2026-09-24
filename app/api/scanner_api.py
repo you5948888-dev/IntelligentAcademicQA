@@ -1,6 +1,11 @@
-"""知识库扫描API。"""
+"""知识库扫描API。
 
-from fastapi import APIRouter, HTTPException
+异常统一交给全局异常处理器兜底：内部细节只进日志，不通过 HTTP 响应泄漏。
+"""
+
+import asyncio
+
+from fastapi import APIRouter
 
 from ..core import get_logger
 from ..services.scanner_service import get_scanner, scan_knowledge_base
@@ -12,27 +17,18 @@ router = APIRouter(prefix="/api/knowledge-base", tags=["知识库扫描"])
 
 @router.post("/scan", summary="扫描知识库")
 async def scan():
-    """扫描knowledge_base目录并索引新文件
+    """扫描 knowledge_base 目录，把新文件登记为待索引文档。
 
     用法：
     - 把文件放到 knowledge_base/ 目录
-    - 调用此接口自动扫描和索引
+    - 调用此接口登记，再调用 /api/knowledge-base/reindex 建立向量索引
     """
-    try:
-        result = scan_knowledge_base()
-        return {"status": "success", "data": result}
-    except Exception as e:
-        logger.error(f"扫描失败: {e}")
-        raise HTTPException(status_code=500, detail=str(e)) from e
+    result = await asyncio.to_thread(scan_knowledge_base)
+    return {"status": "success", "data": result}
 
 
 @router.get("/scan/status", summary="获取扫描状态")
 async def get_scan_status():
     """获取扫描状态"""
-    try:
-        scanner = get_scanner()
-        status = scanner.get_scan_status()
-        return {"status": "success", "data": status}
-    except Exception as e:
-        logger.error(f"获取状态失败: {e}")
-        raise HTTPException(status_code=500, detail=str(e)) from e
+    status = get_scanner().get_scan_status()
+    return {"status": "success", "data": status}

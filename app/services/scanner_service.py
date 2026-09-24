@@ -22,12 +22,14 @@ logger = get_logger(__name__)
 class KnowledgeBaseScanner:
     """知识库扫描器
 
-    自动扫描目录，增量更新知识库。
+    扫描知识库目录，把还没登记过的文件登记到文档表（幂等，不复制文件、
+    不做向量化）。向量索引由 `POST /api/knowledge-base/reindex` 统一重建，
+    这样应用启动不会被 embedding 阻塞。
 
     使用示例：
         scanner = KnowledgeBaseScanner()
 
-        # 扫描并索引
+        # 扫描并登记
         result = scanner.scan_and_index()
 
         # 只扫描新文件
@@ -49,7 +51,7 @@ class KnowledgeBaseScanner:
 
         Args:
             scan_dir: 扫描目录
-            auto_index: 是否自动索引
+            auto_index: 是否自动登记新发现的文件
         """
         self.scan_dir = Path(scan_dir)
         self.auto_index = auto_index
@@ -59,7 +61,7 @@ class KnowledgeBaseScanner:
         self.state = self._load_state()
 
     def scan_and_index(self) -> Dict[str, Any]:
-        """扫描并索引所有文件
+        """扫描并登记所有未登记的文件
 
         Returns:
             扫描结果
@@ -70,18 +72,18 @@ class KnowledgeBaseScanner:
         files = self._scan_files()
         self.logger.info(f"发现 {len(files)} 个文件")
 
-        # 2. 获取已索引文件
-        indexed_files = self._get_indexed_files()
-        self.logger.info(f"已索引 {len(indexed_files)} 个文件")
+        # 2. 获取已登记文件
+        registered_paths = self._get_registered_paths()
+        self.logger.info(f"已登记 {len(registered_paths)} 个文件")
 
         # 3. 找出新文件
-        new_files = [f for f in files if f["hash"] not in indexed_files]
+        new_files = [f for f in files if f["key"] not in registered_paths]
         self.logger.info(f"新增 {len(new_files)} 个文件")
 
-        # 4. 索引新文件
+        # 4. 登记新文件
         results = {
             "total_files": len(files),
-            "indexed_files": len(indexed_files),
+            "indexed_files": len(registered_paths),
             "new_files": len(new_files),
             "success": 0,
             "failed": 0,
@@ -94,7 +96,7 @@ class KnowledgeBaseScanner:
                     self._index_file(file_info)
                     results["success"] += 1
                 except Exception as e:
-                    self.logger.error(f"索引失败 {file_info['name']}: {e}")
+                    self.logger.error(f"登记失败 {file_info['name']}: {e}")
                     results["failed"] += 1
 
             # 更新扫描状态
@@ -136,6 +138,7 @@ class KnowledgeBaseScanner:
 
             files.append(
                 {
+                    "key": str(file_path.resolve()),
                     "path": str(file_path),
                     "name": file_path.name,
                     "size": file_path.stat().st_size,
@@ -147,12 +150,12 @@ class KnowledgeBaseScanner:
         return files
 
     def _calculate_hash(self, file_path: Path) -> str:
-        """计算文件哈希（用于检测变化）"""
+        """计算文件哈希（用于检测内容变化）"""
         hasher = hashlib.md5()
 
         # 使用文件路径+大小+修改时间作为哈希
         stat = file_path.stat()
-        hash_input = f"{file_path}:{stat.st_size}:{stat.st_mtime}"
+        hash_input = f"{file_path.resolve()}:{stat.st_size}:{stat.st_mtime}"
         hasher.update(hash_input.encode())
 
         return hasher.hexdigest()
@@ -224,70 +227,60 @@ class KnowledgeBaseScanner:
 
         return metadata
 
-    def _get_indexed_files(self) -> Set[str]:
-        """获取已索引文件的哈希集合（数据库 + 扫描状态）。"""
-        indexed: Set[str] = set()
+    def _get_registered_paths(self) -> Set[str]:
+        """获取已登记文件的绝对路径集合（数据库 + 扫描状态）。"""
+        registered: Set[str] = set()
 
-        # 数据库中的文档（以存储副本路径计算）
         try:
             with DatabaseFactory.session_scope() as session:
-                documents = session.query(Document).all()
-                indexed.update(
-                    self._calculate_hash(Path(doc.file_path)) for doc in documents if doc.file_path
+                registered.update(
+                    str(Path(doc.file_path).resolve())
+                    for doc in session.query(Document).all()
+                    if doc.file_path
                 )
         except Exception:
             pass
 
-        # 合并上次扫描状态（原始文件路径哈希，用于增量检测）
+        # 合并上次扫描记录（路径而非哈希，路径稳定、哈希随 mtime 变化）
         try:
             state_path = Path(self.STATE_FILE)
             if state_path.exists():
                 with open(state_path) as f:
                     state = json.load(f)
-                indexed.update(state.get("files", {}).keys())
+                raw_files = state.get("files") or []
+                if isinstance(raw_files, (list, tuple)):
+                    registered.update(str(Path(path).resolve()) for path in raw_files)
         except Exception:
             pass
 
-        return indexed
+        return registered
 
     def _index_file(self, file_info: Dict[str, Any]) -> None:
-        """索引单个文件"""
+        """登记单个文件为「待索引」。
+
+        这里刻意不复制文件、不估算 chunk_count：知识库目录里的原始文件就是索引
+        来源，切块数只有真正向量化之后才知道，编造的数字只会让统计页失真。
+        """
         file_path = Path(file_info["path"])
-
-        # 读取文件内容
-        with open(file_path, "rb") as f:
-            f.read()
-
-        # 保存到files目录
-        import shutil
-        import uuid
-
-        files_dir = Path("knowledge_base/files")
-        files_dir.mkdir(parents=True, exist_ok=True)
-
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        random_id = uuid.uuid4().hex[:8]
-        new_name = f"{timestamp}_{random_id}{file_path.suffix}"
-        new_path = files_dir / new_name
-
-        shutil.copy2(file_path, new_path)
-
-        # 保存到数据库
-        file_info["metadata"]
+        metadata = file_info.get("metadata") or {}
 
         with DatabaseFactory.session_scope() as session:
             document = Document(
                 filename=file_info["name"],
                 original_filename=file_info["name"],
-                file_path=str(new_path),
+                file_path=str(file_path),
                 file_size=file_info["size"],
-                file_type=file_path.suffix,
-                chunk_count=max(1, file_info["size"] // 600),  # 估算
-                status="completed",
+                file_type=file_path.suffix.lower(),
+                doc_type=metadata.get("doc_type"),
+                student_level=metadata.get("student_level"),
+                college=metadata.get("college"),
+                major=metadata.get("major"),
+                chunk_count=0,
+                status="pending",
             )
             session.add(document)
 
-        self.logger.info(f"索引完成: {file_info['name']}")
+        self.logger.info(f"登记待索引文档: {file_info['name']}")
 
     def _load_state(self) -> Dict[str, Any]:
         """加载扫描状态"""
@@ -295,7 +288,7 @@ class KnowledgeBaseScanner:
         if state_path.exists():
             with open(state_path) as f:
                 return json.load(f)
-        return {"last_scan": None, "files": {}}
+        return {"last_scan": None, "files": []}
 
     def _save_state(self, files: List[Dict[str, Any]]) -> None:
         """保存扫描状态"""
@@ -304,19 +297,19 @@ class KnowledgeBaseScanner:
 
         state = {
             "last_scan": datetime.now().isoformat(),
-            "files": {f["hash"]: f["path"] for f in files},
+            "files": [f["path"] for f in files],
         }
 
         self.state = state
         with open(state_path, "w") as f:
-            json.dump(state, f, indent=2)
+            json.dump(state, f, indent=2, ensure_ascii=False)
 
     def get_scan_status(self) -> Dict[str, Any]:
         """获取扫描状态"""
         return {
             "scan_dir": str(self.scan_dir),
             "last_scan": self.state.get("last_scan"),
-            "total_files": len(self.state.get("files", {})),
+            "total_files": len(self.state.get("files") or []),
         }
 
 

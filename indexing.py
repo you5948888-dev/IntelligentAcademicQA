@@ -8,11 +8,12 @@
 """
 
 import json
+import logging
 import re
 import shutil
 import uuid
 from pathlib import Path
-from typing import Iterable
+from typing import Callable, Iterable
 
 import torch
 from langchain_chroma import Chroma
@@ -26,6 +27,8 @@ from langchain_core.documents import Document
 from langchain_text_splitters import MarkdownHeaderTextSplitter, RecursiveCharacterTextSplitter
 
 from table_extractor import load_pdf_with_tables
+
+logger = logging.getLogger(__name__)
 
 BASE_DIR = Path(__file__).resolve().parent
 # 目录说明：
@@ -240,8 +243,14 @@ def enrich_documents(documents: Iterable[Document], base_metadata: dict) -> list
     return enriched
 
 
-def load_single_document(file_path: str | Path) -> list[Document]:
-    """解析单个文件并补齐元数据，是上传入库和全量入库共用的入口。"""
+def load_single_document(
+    file_path: str | Path, extra_metadata: dict | None = None
+) -> list[Document]:
+    """解析单个文件并补齐元数据，是上传入库和全量入库共用的入口。
+
+    `extra_metadata` 用于覆盖目录推断出的元数据：管理后台上传时用户显式选择的
+    学院/专业/文档类型必须优先于「按所在文件夹猜」，否则检索过滤会命中错误的范围。
+    """
 
     path = Path(file_path)
     suffix = path.suffix.lower()
@@ -250,6 +259,11 @@ def load_single_document(file_path: str | Path) -> list[Document]:
         raise ValueError(f"暂不支持 {suffix} 文件")
 
     base_metadata = infer_document_scope(path)
+    if extra_metadata:
+        # 只接受非空值，避免把 None/"" 覆盖掉已推断出的有效元数据。
+        base_metadata.update(
+            {key: value for key, value in extra_metadata.items() if value not in (None, "")}
+        )
 
     if suffix == ".pdf":
         documents = load_pdf_with_tables(
@@ -442,8 +456,16 @@ def add_documents_to_vectorstore(documents: list[Document]) -> dict:
     }
 
 
-def ingest_uploaded_files(files: list[Path]) -> dict:
-    """上传文件的增量入库流程：解析、清洗、切块、追加到向量库。"""
+def ingest_uploaded_files(
+    files: list[Path],
+    extra_metadata: dict | Callable[[Path], dict | None] | None = None,
+) -> dict:
+    """上传文件的增量入库流程：解析、清洗、切块、追加到向量库。
+
+    `extra_metadata` 既可以是统一字典，也可以是「按文件返回元数据」的函数：
+    全量重建索引时需要让每个文件带上自己登记过的学院/专业，避免把用户
+    显式选择的元数据覆盖回「按目录猜」的结果。
+    """
 
     raw_documents: list[Document] = []
     loaded_files: list[str] = []
@@ -451,7 +473,10 @@ def ingest_uploaded_files(files: list[Path]) -> dict:
 
     for file_path in files:
         try:
-            loaded_documents = load_single_document(file_path)
+            per_file_metadata = (
+                extra_metadata(file_path) if callable(extra_metadata) else extra_metadata
+            )
+            loaded_documents = load_single_document(file_path, extra_metadata=per_file_metadata)
             raw_documents.extend(loaded_documents)
             loaded_files.append(file_path.name)
         except Exception as exc:
@@ -471,6 +496,66 @@ def ingest_uploaded_files(files: list[Path]) -> dict:
     if failed_files:
         stats["failed_files"] = failed_files
     return stats
+
+
+def remove_documents_by_source(source_file: str) -> int:
+    """按来源文件名删除向量库中的全部切块，返回删除条数。
+
+    删除知识库文档时必须同步清理向量，否则被删掉的文档仍会出现在检索结果里。
+    向量库不可用时只记录日志并返回 0，避免阻断文档管理操作。
+    """
+
+    if not source_file:
+        return 0
+
+    try:
+        vectorstore = get_vectorstore()
+        existing = vectorstore.get(where={"source_file": source_file})
+        ids = list(existing.get("ids") or [])
+        if not ids:
+            return 0
+        vectorstore.delete(ids=ids)
+        return len(ids)
+    except Exception as exc:
+        logger.warning(f"删除向量失败（source_file={source_file}）: {exc}")
+        return 0
+
+
+def clear_vectorstore() -> int:
+    """清空向量库中的全部切块，返回清理条数。
+
+    刻意不删除 vectorstore 目录：Windows 下 Chroma 仍持有 sqlite 文件句柄时
+    `shutil.rmtree` 会报 WinError 32，删除 collection 更稳妥。
+    """
+
+    try:
+        vectorstore = get_vectorstore()
+        ids = list(vectorstore.get(include=[]).get("ids") or [])
+        if not ids:
+            return 0
+        vectorstore.delete(ids=ids)
+        return len(ids)
+    except Exception as exc:
+        logger.warning(f"清空向量库失败: {exc}")
+        return 0
+
+
+def count_chunks_by_source() -> dict[str, int]:
+    """统计向量库里每个来源文件的切块数，用于回填管理库的真实 chunk_count。"""
+
+    try:
+        vectorstore = get_vectorstore()
+        metadatas = vectorstore.get(include=["metadatas"]).get("metadatas") or []
+    except Exception as exc:
+        logger.warning(f"统计向量库切块失败: {exc}")
+        return {}
+
+    counts: dict[str, int] = {}
+    for metadata in metadatas:
+        source_file = str((metadata or {}).get("source_file") or "")
+        if source_file:
+            counts[source_file] = counts.get(source_file, 0) + 1
+    return counts
 
 
 if __name__ == "__main__":
