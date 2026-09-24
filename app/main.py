@@ -151,14 +151,16 @@ app = create_app()
 
 
 if __name__ == "__main__":
+    # 必须以模块方式启动：`python -m app.main`（本文件使用包内相对导入，
+    # 直接 `python app/main.py` 会因缺少父包而 ImportError）。
     host = config.get("server.host", "127.0.0.1")
     port = config.get("server.port", 8089)
 
     logger.info(f"启动服务器: {host}:{port}")
 
-    uvicorn.run(
-        "app.main:app",
-        host=host,
-        port=port,
-        reload=config.get("server.reload", False),
-    )
+    if config.get("server.reload", False):
+        # reload 需要 uvicorn 传入 import string 自行拉起子进程，无法直接复用 app 实例。
+        uvicorn.run("app.main:app", host=host, port=port, reload=True)
+    else:
+        # 直接传实例，避免 uvicorn 再导入一次 app.main（重复加载配置与创建应用）。
+        uvicorn.run(app, host=host, port=port)

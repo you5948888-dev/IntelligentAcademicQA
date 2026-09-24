@@ -108,7 +108,7 @@ python indexing.py
 
 ```bash
 # 开发模式
-python app/main.py
+python -m app.main
 
 # 或使用 uvicorn
 uvicorn app.main:app --host 127.0.0.1 --port 8089 --reload

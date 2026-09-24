@@ -4,14 +4,14 @@
 
 ```bash
 # 方式1：直接启动
-python app/main.py
+python -m app.main
 
 # 方式2：使用启动脚本
 start.bat
 
 # 方式3：初始化演示数据后启动
 python scripts/init_demo.py
-python app/main.py
+python -m app.main
 ```
 
 ## 访问地址

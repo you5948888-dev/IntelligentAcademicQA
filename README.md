@@ -179,7 +179,7 @@ switch.bat internal
 cp *.pdf knowledge_base/
 
 # 启动服务（自动扫描）
-python app/main.py
+python -m app.main
 ```
 
 **方式2：前端上传**

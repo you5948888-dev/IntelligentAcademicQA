@@ -24,5 +24,5 @@ python scripts/init_demo.py
 python scripts/quick_test.py
 
 # 4. 启动服务
-python app/main.py
+python -m app.main
 ```

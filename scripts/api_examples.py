@@ -97,6 +97,6 @@ if __name__ == "__main__":
         example_statistics()
 
     except httpx.ConnectError:
-        print("错误: 服务未启动，请先运行 python app/main.py")
+        print("错误: 服务未启动，请先运行 python -m app.main")
     except Exception as e:
         print(f"错误: {e}")

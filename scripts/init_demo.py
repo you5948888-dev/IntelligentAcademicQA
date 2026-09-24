@@ -37,7 +37,7 @@ def init_demo_data():
     print("\n" + "=" * 50)
     print("演示数据初始化完成！")
     print("=" * 50)
-    print("\n启动服务：python app/main.py")
+    print("\n启动服务：python -m app.main")
     print("访问：http://localhost:8089")
 
 

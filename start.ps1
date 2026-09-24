@@ -31,4 +31,4 @@ Write-Host "  - API文档: http://localhost:8089/docs" -ForegroundColor Cyan
 Write-Host "========================================" -ForegroundColor Cyan
 Write-Host ""
 
-python app/main.py
+python -m app.main

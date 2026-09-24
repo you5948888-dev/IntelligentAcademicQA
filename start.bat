@@ -28,5 +28,5 @@ echo   - API??: http://localhost:8089/docs
 echo ========================================
 echo.
 
-python app/main.py
+python -m app.main
 pause
