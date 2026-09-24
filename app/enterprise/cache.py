@@ -236,7 +236,10 @@ class MemoryCache:
             return self.cache[key]
         return None
 
-    def set(self, key: str, value: str, ex: int = None) -> bool:
+    def set(self, key: str, value: str, ex: int = None, nx: bool = False) -> bool:
+        if nx and key in self.cache:
+            return False
+
         if len(self.cache) >= self.max_size:
             # 删除最旧的
             oldest_key = next(iter(self.cache))

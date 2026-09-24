@@ -21,11 +21,14 @@ def frozen_time(monkeypatch):
 @pytest.fixture
 def fresh_manager(monkeypatch):
     """绕过单例 __new__，构造一个隔离的 RedisManager + MemoryCache 后端。"""
-    import app.enterprise.cache as cache_mod
+    import sys
+
+    cache_mod = sys.modules["app.enterprise.cache"]
 
     manager = RedisManager.__new__(RedisManager)
     cache_mod.RedisManager.__init__(manager)
     manager.client = MemoryCache()
+    manager.stats = {"hits": 0, "misses": 0, "sets": 0, "deletes": 0}
     monkeypatch.setattr(cache_mod, "redis_manager", manager)
     return manager
 
@@ -133,3 +136,113 @@ class TestCachedDecorator:
 
         assert compute(1) == 2
         assert compute(2) == 3
+
+
+class TestMemoryCacheNx:
+    def test_nx_only_sets_when_absent(self):
+        m = MemoryCache()
+        assert m.set("k", "v", nx=True) is True
+        assert m.set("k", "other", nx=True) is False  # 已存在则不覆盖
+        assert m.get("k") == "v"
+
+
+class TestRedisManagerLock:
+    def test_lock_acquires_and_releases(self, frozen_time, fresh_manager):
+        m = fresh_manager
+        entered = []
+
+        with m.lock("res", timeout=10, blocking_timeout=1):
+            entered.append(True)
+
+        assert entered == [True]
+
+    def test_lock_times_out_when_held(self, fresh_manager):
+        # 不能冻结时间：锁的阻塞等待依赖 time 前进，冻结会死循环
+        m = fresh_manager
+        m.client.set("lock:res", "holder", nx=True, ex=30)
+        with pytest.raises(TimeoutError):
+            with m.lock("res", timeout=10, blocking_timeout=0.3):
+                pass
+
+
+class TestInitDegrade:
+    def test_import_error_degrades_to_memory(self, monkeypatch, fresh_manager):
+        import builtins
+
+        real_import = builtins.__import__
+
+        def fake_import(name, *a, **k):
+            if name == "redis":
+                raise ImportError("no redis")
+            return real_import(name, *a, **k)
+
+        monkeypatch.setattr(builtins, "__import__", fake_import)
+        m = fresh_manager
+        m.client = None
+        m.initialize()
+        assert isinstance(m.client, MemoryCache)
+
+    def test_connection_error_degrades_to_memory(self, monkeypatch, fresh_manager):
+        import redis
+
+        def boom(*a, **k):
+            raise ConnectionError("refused")
+
+        monkeypatch.setattr(redis, "from_url", boom)
+        m = fresh_manager
+        m.client = None
+        m.initialize()
+        assert isinstance(m.client, MemoryCache)
+
+
+class TestErrorPaths:
+    def test_get_error_returns_none_increments_miss(self, fresh_manager):
+        class Broken:
+            def get(self, key):
+                raise RuntimeError("down")
+
+        m = fresh_manager
+        m.client = Broken()
+        assert m.get("k") is None
+        assert m.stats["misses"] == 1
+
+    def test_set_error_returns_false(self, fresh_manager):
+        class Broken:
+            def setex(self, *a, **k):
+                raise RuntimeError("down")
+
+        m = fresh_manager
+        m.client = Broken()
+        assert m.set("k", 1) is False
+
+    def test_delete_error_returns_false(self, fresh_manager):
+        class Broken:
+            def delete(self, key):
+                raise RuntimeError("down")
+
+        m = fresh_manager
+        m.client = Broken()
+        assert m.delete("k") is False
+
+    def test_incr_error_returns_zero(self, fresh_manager):
+        class Broken:
+            def incr(self, *a, **k):
+                raise RuntimeError("down")
+
+        m = fresh_manager
+        m.client = Broken()
+        assert m.incr("c") == 0
+
+    def test_health_check_via_ping(self, frozen_time, fresh_manager):
+        health = fresh_manager.health_check()
+        assert health["status"] == "healthy"
+        assert "latency_ms" in health
+
+    def test_health_check_unhealthy_when_client_raises(self, fresh_manager):
+        class Broken:
+            def ping(self):
+                raise RuntimeError("down")
+
+        m = fresh_manager
+        m.client = Broken()
+        assert m.health_check()["status"] == "unhealthy"
