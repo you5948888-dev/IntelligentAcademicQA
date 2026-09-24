@@ -93,3 +93,56 @@ def test_compress_context_convenience():
     docs = [_doc("计算机专业培养方案课程的学分要求。", page=1)]
     result = compress_context(docs, "计算机课程", max_tokens=100)
     assert len(result) == 1
+
+
+class TestTruncateStrategy:
+    def test_truncate_fits_all(self):
+        c = ContextCompressor()
+        docs = [_doc("人工智能专业毕业要求。", page=1), _doc("计算机专业培养方案。", page=2)]
+        result = c.compress(docs, "q", max_tokens=1000, strategy="truncate")
+        assert len(result) == 2
+
+    def test_truncate_overflow_partial(self):
+        c = ContextCompressor()
+        docs = [_doc("x" * 20, page=1), _doc("人工智能" * 50, page=2)]
+        result = c.compress(docs, "q", max_tokens=100, strategy="truncate")
+        assert len(result) == 2  # 首篇完整，第二篇被截断加入
+        assert "..." not in result[0].page_content or len(result[0].page_content) == 20
+
+    def test_unknown_strategy_returns_deduped(self):
+        result = ContextCompressor().compress(
+            [_doc("人工智能专业毕业要求。", page=1), _doc("人工智能专业毕业要求。", page=2)],
+            "q",
+            strategy="unknown",
+        )
+        assert len(result) == 1
+
+
+class TestSmartCompressEdge:
+    def test_empty_returns_empty(self):
+        assert ContextCompressor()._smart_compress([], "q", 100) == []
+
+    def test_overflow_doc_is_truncated(self):
+        c = ContextCompressor()
+        # doc1 与查询相关且很短，会先被贪心选中；doc2 超长溢出且剩余空间 >100 → 截断加入
+        docs = [_doc("人工智能", page=1), _doc("专业课程介绍。" * 100, page=2)]
+        result = c.compress(docs, "人工智能", max_tokens=200, strategy="smart")
+        assert len(result) == 2
+        assert result[0].page_content == "人工智能"
+        assert result[1].page_content.endswith(("。", "..."))
+
+
+class TestRelevanceLength:
+    def test_length_bonus_in_middle_range(self):
+        c = ContextCompressor()
+        long_content = "人工智能专业" * 40  # 240 字，落入 100~1000 区间
+        assert c._calculate_relevance(long_content, "无关内容") == 0.2
+
+
+class TestRewriteWithHistory:
+    def test_rewrite_for_retrieval_with_history(self):
+        r = QueryRewriter()
+        history = [{"role": "user", "content": "请介绍人工智能专业"}]
+        result = r.rewrite_for_retrieval("它的课程呢", history)
+        assert "人工智能" in result
+        assert "它" not in result

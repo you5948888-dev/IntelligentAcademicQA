@@ -197,5 +197,39 @@ def test_tool_manager_get_all_tools_shape():
     manager.initialize()  # 重复初始化应幂等。
 
 
+def test_tool_manager_get_tool_and_execute():
+    ToolRegistry.clear()
+    tool = _StubTool()
+    ToolRegistry.register(tool)
+    manager = ToolManager()
+    try:
+        assert manager.get_tool("stub") is tool
+        assert manager.execute_tool("stub", query="k") == "stub:k:default"
+        schemas = manager.get_schemas()
+        assert any(s["function"]["name"] == "stub" for s in schemas)
+    finally:
+        ToolRegistry.clear()
+
+
+def test_tool_manager_get_missing_tool_returns_none():
+    ToolRegistry.clear()
+    manager = ToolManager()
+    assert manager.get_tool("missing") is None
+
+
+def test_get_tool_manager_creates_singleton(monkeypatch):
+    import app.tools.registry as registry_module
+
+    # 重置全局单例，验证懒创建路径（含 initialize 幂等）。
+    monkeypatch.setattr(registry_module, "_tool_manager", None)
+    try:
+        manager1 = registry_module.get_tool_manager()
+        manager2 = registry_module.get_tool_manager()
+        assert manager1 is manager2
+        assert manager1._initialized
+    finally:
+        monkeypatch.setattr(registry_module, "_tool_manager", None)
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
