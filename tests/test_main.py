@@ -70,6 +70,12 @@ class TestPageRoutes:
         handler = _page_handler(main.app, "/")
         resp = asyncio.run(handler())
         assert isinstance(resp, FileResponse)
+        assert resp.path.endswith("chat_index.html")
+
+    def test_agentflow(self):
+        handler = _page_handler(main.app, "/agentflow")
+        resp = asyncio.run(handler())
+        assert isinstance(resp, FileResponse)
         assert resp.path.endswith("agentflow.html")
 
     def test_knowledge_admin(self):

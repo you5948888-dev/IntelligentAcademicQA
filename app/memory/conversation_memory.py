@@ -263,6 +263,12 @@ class ConversationMemory:
         self.short_term.clear()
         logger.info(f"清空对话: {conversation_id}")
 
+    def clear_all(self) -> None:
+        """清空全部会话（全局重置）。"""
+        self.conversations.clear()
+        self.short_term.clear()
+        logger.info("已清空全部会话记忆")
+
     def get_conversation_summary(self, conversation_id: str) -> Dict[str, Any]:
         """获取对话摘要"""
         context = self.get_or_create_context(conversation_id)
@@ -280,6 +286,27 @@ class ConversationMemory:
 
 # 全局实例
 conversation_memory = ConversationMemory()
+
+# 内存态会话历史的容量上限（与 ConversationMemory 默认值一致）：
+# 会话数超限淘汰最旧会话，单会话消息超限截断最旧消息，避免长期运行内存无限增长。
+MAX_CONVERSATIONS = 100
+MAX_CONVERSATION_MESSAGES = 50
+
+
+def trim_session_history(
+    histories: dict[int, list[dict]],
+    conversation_id: int,
+    max_conversations: int = MAX_CONVERSATIONS,
+    max_messages: int = MAX_CONVERSATION_MESSAGES,
+) -> list[dict]:
+    """取某会话历史并施加容量上限：会话数超限淘汰最旧会话，单会话超限截断最旧消息。"""
+
+    if conversation_id not in histories and len(histories) >= max_conversations:
+        histories.pop(next(iter(histories)))
+    history = histories.setdefault(conversation_id, [])
+    if len(history) > max_messages:
+        del history[: len(history) - max_messages]
+    return history
 
 
 # 便捷函数

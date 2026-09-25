@@ -556,6 +556,35 @@
     const SOURCES_END = '<<<SOURCES_END>>>';
     const SOURCES_JSON_START = '<<<SOURCES_JSON_START>>>';
     const SOURCES_JSON_END = '<<<SOURCES_JSON_END>>>';
+
+    // SSE 解码器：把后端 `data:` 行原样聚合还原为文本（与 app/api/chat_api.py 的 _to_sse 对应）。
+    // 同一事件的多个 data 行以换行拼接，因此 DEBUG/SOURCES 隐藏段内的换行不会丢失。
+    function createSSEDecoder() {
+      let buffer = '';
+      let payload = [];
+      return {
+        push(text) {
+          buffer += text;
+          const lines = buffer.split('\n');
+          buffer = lines.pop();
+          let out = '';
+          for (const line of lines) {
+            if (line.startsWith('data: ')) {
+              payload.push(line.slice(6));
+            } else if (line.startsWith('data:')) {
+              payload.push(line.slice(5));
+            } else if (line === '') {
+              if (payload.length) {
+                out += payload.join('\n');
+                payload = [];
+              }
+            }
+          }
+          return out;
+        }
+      };
+    }
+
     // 与调试页共享的跨标签实时通道名称。
     const LIVE_CHANNEL_NAME = 'rag_live_channel_v1';
 
@@ -1164,13 +1193,14 @@
         aiNode = appendMessageNode('assistant', '', false, `ai-${Date.now()}`);
         const reader = response.body.getReader();
         const decoder = new TextDecoder('utf-8');
+        const sseDecoder = createSSEDecoder();
 
         while (true) {
           // 流式读取后端 chunk：每来一段就重新渲染答案，所以页面会逐字更新。
           const { done, value } = await reader.read();
           if (done) break;
           if (firstChunkAt == null) firstChunkAt = performance.now();
-          fullText += decoder.decode(value, { stream: true });
+          fullText += sseDecoder.push(decoder.decode(value, { stream: true }));
           aiNode.innerHTML = renderAnswer(fullText);
           chatBox.scrollTop = chatBox.scrollHeight;
           broadcastLiveEvent({

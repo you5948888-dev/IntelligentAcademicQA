@@ -92,11 +92,12 @@ async def readiness_check():
     )
 
 
-@router.get("/metrics", summary="系统指标")
+@router.get("/system/metrics", summary="系统指标")
 async def metrics():
-    """系统指标接口。
+    """系统运行指标（JSON）。
 
-    返回系统运行指标，可用于监控。
+    注意：Prometheus 文本格式的 `/metrics` 由 `legacy_api` 提供（含检索缓存指标），
+    这里保留 CPU/内存/磁盘/缓存等结构化系统指标，挂到 `/system/metrics` 避免路径冲突。
     """
     try:
         # 系统指标

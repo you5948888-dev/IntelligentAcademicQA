@@ -36,17 +36,20 @@ cp .env.example .env
 ### 3. 启动服务
 
 ```bash
-# 主部署入口（已实测通过）
-python app.py
+# 任一入口启动的都是同一个应用（同一批路由 + 同一套中间件）
+python app.py          # 部署入口（Dockerfile CMD），薄壳，复用 app/ 包
+python -m app.main     # 包入口，与之等价（host/port 读同一份 config，默认 127.0.0.1:8089）
 ```
 
-> 其他等价入口：`python main.py`、`python -m uvicorn app:app --host 0.0.0.0 --port 8089`（app 包完整版）。
+> `app.py` 与 `app/main.py` 已统一：应用本体只在 `app/` 包内实现，`app.py` 仅 `from app.main import app` 并启动 uvicorn，不再有第二套路由/流式问答实现。
 
 ### 4. 访问页面
 
 | 页面 | 地址 |
 |------|------|
-| 问答页面 | http://localhost:8089 |
+| 问答页面 | http://localhost:8089/ |
+| 智能体问答 | http://localhost:8089/agentflow |
+| 调试页面 | http://localhost:8089/debug |
 | 知识库管理 | http://localhost:8089/admin/knowledge |
 | API文档 | http://localhost:8089/docs |
 | 健康检查 | http://localhost:8089/health |
@@ -115,7 +118,9 @@ scripts/               # 脚本
 
 | 模块 | 职责 |
 |------|------|
-| `app.py` | **部署入口**（`Dockerfile CMD python app.py`）：路由、上传、流式问答、全局指标与安全响应头 |
+| `app.py` | **部署薄壳**（`Dockerfile CMD python app.py`）：仅复用 `app.main.app` 并启动 uvicorn，无独立实现 |
+| `app/main.py` | **应用本体**：注册全部页面（`/`、`/agentflow`、`/debug`、`/admin/knowledge`）、`/api/*` 路由与 `/chat/stream`、安全响应头与 Prometheus `/metrics` |
+| `app/api/legacy_api.py` | 页面入口 + 原 `app.py` 独有的运维端点（上传/重建/缓存/溯源/Prometheus 指标） |
 | `app/core/` | 日志（含敏感信息脱敏 `SensitiveDataFilter`）、配置、数据库、JWT 认证 |
 | `retrieval/` | 检索核心：`intent.py`（意图识别→检索聚焦）、`query_expansion.py`（改写/Multi-Query/HyDE）、`search.py`（向量+BM25 混合检索、BM25 与缓存）、`pipeline.py`（检索流水线编排）、`formatting.py`（证据与来源格式化）、`constants.py`（专业/全校事务词表） |
 | `app/reflection/` | 回答反思、可解释规则评估（无需 LLM）、自动改进 |

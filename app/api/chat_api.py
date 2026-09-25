@@ -58,9 +58,22 @@ async def chat_stream(request: ChatRequest):
             history=history,
             options=request.options,
         ):
-            yield f"data: {chunk}\n\n"
+            yield _to_sse(chunk)
 
     return StreamingResponse(stream(), media_type="text/event-stream")
+
+
+def _to_sse(chunk: str) -> str:
+    """把一段原始文本编码为合法的 SSE 事件。
+
+    `invoke_rag` 的 chunk 内部可能含换行（DEBUG/SOURCES 隐藏协议段），直接拼接
+    `data: {chunk}\\n\\n` 会产出非法分帧、丢失换行。这里按 SSE 规范把每行拆成一条
+    `data:` 行，事件以空行结束，前端按行聚合即可无损还原原文。
+    """
+
+    normalized = chunk.replace("\r\n", "\n").replace("\r", "\n")
+    lines = normalized.split("\n")
+    return "".join(f"data: {line}\n" for line in lines) + "\n"
 
 
 @router.get("/models/available")

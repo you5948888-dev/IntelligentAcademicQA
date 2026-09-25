@@ -6,7 +6,6 @@ from pathlib import Path
 import uvicorn
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from .api.advanced_api import router as advanced_router
@@ -19,13 +18,18 @@ from .api.evaluation_api import router as evaluation_router
 from .api.feedback_api import router as feedback_router
 from .api.knowledge_base_api import router as knowledge_base_router
 from .api.knowledge_graph_api import router as knowledge_graph_router
+from .api.legacy_api import router as legacy_router
 from .api.model_api import router as model_router
 from .api.monitor_api import router as monitor_router
 from .api.profile_api import router as profile_router
 from .api.scanner_api import router as scanner_router
 from .core import ConfigFactory, DatabaseFactory, LoggerFactory, get_config, get_logger
 from .core.cache import CacheFactory
-from .middleware import register_exception_handlers, register_request_logging
+from .middleware import (
+    register_exception_handlers,
+    register_request_logging,
+    register_security_headers,
+)
 from .middleware.rate_limit import register_rate_limit
 from .tools import register_builtin_tools
 
@@ -123,8 +127,11 @@ def create_app() -> FastAPI:
     register_exception_handlers(app)
     register_request_logging(app)
     register_rate_limit(app)
+    # 安全响应头中间件最后注册（最外层），确保安全头与唯一 X-Request-Id 覆盖所有响应。
+    register_security_headers(app)
 
-    # 注册路由
+    # 注册路由：页面与运维端点（含 /metrics）优先注册，其余 /api/* 业务路由随后。
+    app.include_router(legacy_router)
     app.include_router(monitor_router)
     app.include_router(auth_router)
     app.include_router(model_router)
@@ -142,15 +149,6 @@ def create_app() -> FastAPI:
 
     # 静态文件
     app.mount("/static", StaticFiles(directory="templates"), name="static")
-
-    # 页面路由
-    @app.get("/")
-    async def index():
-        return FileResponse("templates/agentflow.html")
-
-    @app.get("/admin/knowledge")
-    async def knowledge_admin():
-        return FileResponse("templates/knowledge_admin.html")
 
     logger.info("FastAPI应用创建完成")
 
