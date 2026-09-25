@@ -101,7 +101,7 @@ async def lifespan(app: FastAPI):
 def create_app() -> FastAPI:
     """创建FastAPI应用。"""
     app = FastAPI(
-        title="AgentFlow - AI问答系统",
+        title="智能学业问答系统",
         description="基于RAG的智能问答系统，支持多模型切换",
         version="1.0.0",
         lifespan=lifespan,

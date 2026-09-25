@@ -1,4 +1,4 @@
-﻿# Neo4j 知识图谱使用指南
+# Neo4j 知识图谱使用指南
 
 ## 🚀 快速开始
 
@@ -18,7 +18,7 @@ docker-compose -f docker-compose.neo4j.yml logs -f
 
 **登录信息：**
 - 用户名：`neo4j`
-- 密码：`agentflow123`
+- 密码：`12345678`
 
 ### 3. 安装Python依赖
 
@@ -86,7 +86,7 @@ LIMIT 200
 from app.knowledge_graph.neo4j_manager import Neo4jManager
 
 manager = Neo4jManager()
-manager.connect(uri="bolt://localhost:7687", user="neo4j", password="agentflow123")
+manager.connect(uri="bolt://localhost:7687", user="neo4j", password="12345678")
 ```
 
 ### 2. 查询专业信息
@@ -165,7 +165,7 @@ print(stats)
 # Neo4j配置
 NEO4J_URI=bolt://localhost:7687
 NEO4J_USER=neo4j
-NEO4J_PASSWORD=agentflow123
+NEO4J_PASSWORD=12345678
 ```
 
 ### config/models.yaml
@@ -176,7 +176,7 @@ knowledge_graph:
   neo4j:
     uri: "bolt://localhost:7687"
     user: "neo4j"
-    password: "agentflow123"
+    password: "12345678"
 ```
 
 ---
@@ -255,10 +255,10 @@ init_neo4j_with_sample_data()
 **A:**
 ```bash
 # 备份
-docker exec agentflow-neo4j neo4j-admin database dump neo4j --to-path=/data/backup
+docker exec academic-qa-neo4j neo4j-admin database dump neo4j --to-path=/data/backup
 
 # 恢复
-docker exec agentflow-neo4j neo4j-admin database load neo4j --from-path=/data/backup
+docker exec academic-qa-neo4j neo4j-admin database load neo4j --from-path=/data/backup
 ```
 
 ---

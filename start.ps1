@@ -1,8 +1,8 @@
-﻿# AgentFlow 启动脚本
+# 智能学业问答系统 启动脚本
 # 使用方法：.\start.ps1
 
 Write-Host "========================================" -ForegroundColor Cyan
-Write-Host "  AgentFlow - 智能学业问答系统" -ForegroundColor Cyan
+Write-Host "  智能学业问答系统" -ForegroundColor Cyan
 Write-Host "========================================" -ForegroundColor Cyan
 Write-Host ""
 

@@ -17,7 +17,7 @@ import app.main as main
 class TestAppFactory:
     def test_module_app_instance(self):
         assert isinstance(main.app, FastAPI)
-        assert main.app.title == "AgentFlow - AI问答系统"
+        assert main.app.title == "智能学业问答系统"
 
     def test_create_app_registers_routes(self):
         app = main.create_app()
@@ -71,12 +71,6 @@ class TestPageRoutes:
         resp = asyncio.run(handler())
         assert isinstance(resp, FileResponse)
         assert resp.path.endswith("chat_index.html")
-
-    def test_agentflow(self):
-        handler = _page_handler(main.app, "/agentflow")
-        resp = asyncio.run(handler())
-        assert isinstance(resp, FileResponse)
-        assert resp.path.endswith("agentflow.html")
 
     def test_knowledge_admin(self):
         handler = _page_handler(main.app, "/admin/knowledge")

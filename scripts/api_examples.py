@@ -85,7 +85,7 @@ def example_recommendations():
 
 
 if __name__ == "__main__":
-    print("AgentFlow API 使用示例")
+    print("智能学业问答系统 API 使用示例")
     print("=" * 50)
 
     try:

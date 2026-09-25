@@ -3,7 +3,7 @@
 app.py 已退化为薄壳：`from app.main import app`。因此本文件用 importlib 独立加载
 app.py 后，实际上验证的是「部署入口 == 包应用」的统一契约：
 
-- 页面可达且返回 text/html（`/`、`/agentflow`、`/debug`、`/admin/knowledge`）
+- 页面可达且返回 text/html（`/`、`/debug`、`/admin/knowledge`）
 - 全局安全响应头 + 唯一 16 位 X-Request-Id
 - `/health`（包内更完整的健康检查）、Prometheus `/metrics`（含检索缓存指标）
 - 迁移进包的运维端点：`/upload`（413 超限）、`/reindex`、`/clear_history`、
@@ -72,14 +72,14 @@ def healthy_deps(monkeypatch):
 
 
 class TestPages:
-    @pytest.mark.parametrize("path", ["/", "/agentflow", "/debug", "/admin/knowledge"])
+    @pytest.mark.parametrize("path", ["/", "/debug", "/admin/knowledge"])
     def test_pages_return_html(self, path):
         resp = client.get(path)
         assert resp.status_code == 200
         assert "text/html" in resp.headers["content-type"]
 
     def test_homepage_is_chat_ui(self):
-        # `/` 为问答主页面（与 README/旧部署一致），不再是 agentflow。
+        # `/` 为问答主页面（与 README/部署入口一致）。
         resp = client.get("/")
         assert resp.status_code == 200
         assert "text/html" in resp.headers["content-type"]

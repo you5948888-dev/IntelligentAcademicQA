@@ -1,7 +1,7 @@
 """页面与服务/运维端点。
 
 问答主链路（`/chat/stream`）已收敛到 `app/api/chat_api.py`，本模块只承载两类内容：
-- 页面入口：`/`（问答页）、`/agentflow`（智能体页）、`/debug`（调试页）、`/admin/knowledge`（知识库管理）。
+- 页面入口：`/`（问答页）、`/debug`（调试页）、`/admin/knowledge`（知识库管理）。
 - 原 `app.py` 独有的运维端点：上传入库、全量重建、清空会话、原文溯源预览、检索缓存统计/清空、
   Prometheus `/metrics`。
 
@@ -81,13 +81,6 @@ async def homepage() -> FileResponse:
     """问答主页面（普通用户入口）。"""
 
     return _page("chat_index.html")
-
-
-@router.get("/agentflow", include_in_schema=False)
-async def agentflow_page() -> FileResponse:
-    """智能体风格问答页面。"""
-
-    return _page("agentflow.html")
 
 
 @router.get("/debug", include_in_schema=False)

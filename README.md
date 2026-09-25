@@ -1,4 +1,4 @@
-# AgentFlow - 智能学业问答系统
+# 智能学业问答系统
 
 基于 RAG + 知识图谱 + 多智能体的高校智能问答系统。
 
@@ -48,7 +48,6 @@ python -m app.main     # 包入口，与之等价（host/port 读同一份 confi
 | 页面 | 地址 |
 |------|------|
 | 问答页面 | http://localhost:8089/ |
-| 智能体问答 | http://localhost:8089/agentflow |
 | 调试页面 | http://localhost:8089/debug |
 | 知识库管理 | http://localhost:8089/admin/knowledge |
 | API文档 | http://localhost:8089/docs |
@@ -119,7 +118,7 @@ scripts/               # 脚本
 | 模块 | 职责 |
 |------|------|
 | `app.py` | **部署薄壳**（`Dockerfile CMD python app.py`）：仅复用 `app.main.app` 并启动 uvicorn，无独立实现 |
-| `app/main.py` | **应用本体**：注册全部页面（`/`、`/agentflow`、`/debug`、`/admin/knowledge`）、`/api/*` 路由与 `/chat/stream`、安全响应头与 Prometheus `/metrics` |
+| `app/main.py` | **应用本体**：注册全部页面（`/`、`/debug`、`/admin/knowledge`）、`/api/*` 路由与 `/chat/stream`、安全响应头与 Prometheus `/metrics` |
 | `app/api/legacy_api.py` | 页面入口 + 原 `app.py` 独有的运维端点（上传/重建/缓存/溯源/Prometheus 指标） |
 | `app/core/` | 日志（含敏感信息脱敏 `SensitiveDataFilter`）、配置、数据库、JWT 认证 |
 | `retrieval/` | 检索核心：`intent.py`（意图识别→检索聚焦）、`query_expansion.py`（改写/Multi-Query/HyDE）、`search.py`（向量+BM25 混合检索、BM25 与缓存）、`pipeline.py`（检索流水线编排）、`formatting.py`（证据与来源格式化）、`constants.py`（专业/全校事务词表） |
