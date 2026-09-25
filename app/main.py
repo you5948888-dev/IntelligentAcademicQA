@@ -18,11 +18,11 @@ from .api.evaluation_api import router as evaluation_router
 from .api.feedback_api import router as feedback_router
 from .api.knowledge_base_api import router as knowledge_base_router
 from .api.knowledge_graph_api import router as knowledge_graph_router
-from .api.legacy_api import router as legacy_router
 from .api.model_api import router as model_router
 from .api.monitor_api import router as monitor_router
 from .api.profile_api import router as profile_router
 from .api.scanner_api import router as scanner_router
+from .api.site_api import router as site_router
 from .core import ConfigFactory, DatabaseFactory, LoggerFactory, get_config, get_logger
 from .core.cache import CacheFactory
 from .middleware import (
@@ -131,7 +131,7 @@ def create_app() -> FastAPI:
     register_security_headers(app)
 
     # 注册路由：页面与运维端点（含 /metrics）优先注册，其余 /api/* 业务路由随后。
-    app.include_router(legacy_router)
+    app.include_router(site_router)
     app.include_router(monitor_router)
     app.include_router(auth_router)
     app.include_router(model_router)

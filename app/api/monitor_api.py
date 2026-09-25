@@ -96,7 +96,7 @@ async def readiness_check():
 async def metrics():
     """系统运行指标（JSON）。
 
-    注意：Prometheus 文本格式的 `/metrics` 由 `legacy_api` 提供（含检索缓存指标），
+    注意：Prometheus 文本格式的 `/metrics` 由 `site_api` 提供（含检索缓存指标），
     这里保留 CPU/内存/磁盘/缓存等结构化系统指标，挂到 `/system/metrics` 避免路径冲突。
     """
     try:

@@ -44,7 +44,7 @@ async def chat_stream(request: ChatRequest):
         logger.exception("模型切换失败")
         raise HTTPException(status_code=500, detail="模型服务暂不可用，请稍后重试") from None
 
-    # 复用根目录的流式问答封装（app.py / rag.py 也用它），保证两条入口行为一致。
+    # 复用 rag_eval_cache.invoke_rag（唯一问答实现），保证 HTTP 入口与脚本行为一致。
     from rag_eval_cache import invoke_rag
 
     conversation_id = request.conversation_id or 1

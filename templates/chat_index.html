@@ -1165,7 +1165,7 @@
 
       try {
         const response = await fetch('/chat/stream', {
-          // 对应后端 rag_0319/app.py 的 stream_response 接口。
+          // 对应后端 app/api/chat_api.py 的 /chat/stream 接口。
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({

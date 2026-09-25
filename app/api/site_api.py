@@ -2,8 +2,7 @@
 
 问答主链路（`/chat/stream`）已收敛到 `app/api/chat_api.py`，本模块只承载两类内容：
 - 页面入口：`/`（问答页）、`/debug`（调试页）、`/admin/knowledge`（知识库管理）。
-- 原 `app.py` 独有的运维端点：上传入库、全量重建、清空会话、原文溯源预览、检索缓存统计/清空、
-  Prometheus `/metrics`。
+- 运维端点：上传入库、全量重建、清空会话、原文溯源预览、检索缓存统计/清空、Prometheus `/metrics`。
 
 实现刻意复用包内既有服务层，避免出现第二套并行逻辑：
 - `/upload`、`/reindex` 走 `KnowledgeBaseService`（与 `/api/knowledge-base/*` 同一条入库/重建链路），
@@ -30,7 +29,7 @@ logger = get_logger(__name__)
 
 router = APIRouter(tags=["页面与运维"])
 
-# app/api/legacy_api.py -> app/api -> app -> 仓库根
+# app/api/site_api.py -> app/api -> app -> 仓库根
 BASE_DIR = Path(__file__).resolve().parents[2]
 TEMPLATE_DIR = BASE_DIR / "templates"
 
@@ -87,7 +86,7 @@ async def homepage() -> FileResponse:
 async def debug_page() -> FileResponse:
     """调试页面：展示检索参数、候选片段与耗时。"""
 
-    return _page("naive_index.html")
+    return _page("debug_index.html")
 
 
 @router.get("/admin/knowledge", include_in_schema=False)
