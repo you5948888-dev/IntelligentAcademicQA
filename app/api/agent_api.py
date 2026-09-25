@@ -8,10 +8,10 @@
 
 from typing import List
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
 
-from ..core import get_logger
+from ..core import ExceptionFactory, get_logger
 from ..services.qa_service import QAService
 
 logger = get_logger(__name__)
@@ -35,8 +35,8 @@ async def get_agents():
         agents = QAService.get_agents_info()
         return {"status": "success", "data": agents}
     except Exception as e:
-        logger.error(f"获取智能体列表失败: {e}")
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        logger.exception(f"获取智能体列表失败: {e}")
+        raise ExceptionFactory.wrap_exception(e) from e
 
 
 @router.get("/routing/test", summary="测试路由判断")
@@ -51,8 +51,8 @@ async def test_routing(
         routing_info = QAService.get_routing_info(query)
         return {"status": "success", "data": routing_info}
     except Exception as e:
-        logger.error(f"路由测试失败: {e}")
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        logger.exception(f"路由测试失败: {e}")
+        raise ExceptionFactory.wrap_exception(e) from e
 
 
 @router.get("/routing/config", summary="获取路由配置")
@@ -64,8 +64,8 @@ async def get_routing_config():
         config = get_config("multi_agent", {})
         return {"status": "success", "data": config}
     except Exception as e:
-        logger.error(f"获取路由配置失败: {e}")
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        logger.exception(f"获取路由配置失败: {e}")
+        raise ExceptionFactory.wrap_exception(e) from e
 
 
 @router.put("/routing/config", summary="更新路由配置")
@@ -83,8 +83,8 @@ async def update_routing_config(request: UpdateRoutingConfigRequest):
         )
         return {"status": "success", "data": config}
     except Exception as e:
-        logger.error(f"更新路由配置失败: {e}")
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        logger.exception(f"更新路由配置失败: {e}")
+        raise ExceptionFactory.wrap_exception(e) from e
 
 
 @router.get("/routing/examples", summary="获取路由示例")

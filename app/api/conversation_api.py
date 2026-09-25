@@ -1,9 +1,9 @@
 """对话API路由。"""
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
 
-from ..core import get_logger
+from ..core import ExceptionFactory, get_logger
 from ..services.conversation_service import ConversationService
 
 logger = get_logger(__name__)
@@ -42,8 +42,8 @@ async def create_conversation(request: CreateConversationRequest):
         )
         return {"status": "success", "data": conversation}
     except Exception as e:
-        logger.error(f"创建对话失败: {e}")
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        logger.exception(f"创建对话失败: {e}")
+        raise ExceptionFactory.wrap_exception(e) from e
 
 
 @router.get("", summary="获取对话列表")
@@ -61,8 +61,8 @@ async def get_conversations(
         )
         return {"status": "success", "data": conversations}
     except Exception as e:
-        logger.error(f"获取对话列表失败: {e}")
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        logger.exception(f"获取对话列表失败: {e}")
+        raise ExceptionFactory.wrap_exception(e) from e
 
 
 @router.get("/{conversation_id}", summary="获取对话详情")
@@ -72,8 +72,8 @@ async def get_conversation(conversation_id: int):
         conversation = ConversationService.get_conversation(conversation_id)
         return {"status": "success", "data": conversation}
     except Exception as e:
-        logger.error(f"获取对话详情失败: {e}")
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        logger.exception(f"获取对话详情失败: {e}")
+        raise ExceptionFactory.wrap_exception(e) from e
 
 
 @router.put("/{conversation_id}/title", summary="更新对话标题")
@@ -89,8 +89,8 @@ async def update_conversation_title(
         )
         return {"status": "success", "data": conversation}
     except Exception as e:
-        logger.error(f"更新对话标题失败: {e}")
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        logger.exception(f"更新对话标题失败: {e}")
+        raise ExceptionFactory.wrap_exception(e) from e
 
 
 @router.delete("/{conversation_id}", summary="删除对话")
@@ -100,8 +100,8 @@ async def delete_conversation(conversation_id: int):
         ConversationService.delete_conversation(conversation_id)
         return {"status": "success", "message": "对话已删除"}
     except Exception as e:
-        logger.error(f"删除对话失败: {e}")
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        logger.exception(f"删除对话失败: {e}")
+        raise ExceptionFactory.wrap_exception(e) from e
 
 
 @router.post("/{conversation_id}/messages", summary="添加消息")
@@ -119,8 +119,8 @@ async def add_message(
         )
         return {"status": "success", "data": message}
     except Exception as e:
-        logger.error(f"添加消息失败: {e}")
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        logger.exception(f"添加消息失败: {e}")
+        raise ExceptionFactory.wrap_exception(e) from e
 
 
 @router.get("/{conversation_id}/messages", summary="获取消息历史")
@@ -138,5 +138,5 @@ async def get_messages(
         )
         return {"status": "success", "data": messages}
     except Exception as e:
-        logger.error(f"获取消息历史失败: {e}")
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        logger.exception(f"获取消息历史失败: {e}")
+        raise ExceptionFactory.wrap_exception(e) from e

@@ -6,13 +6,15 @@ profiles_db 为模块级内存字典，测试用 fixture 替换为全新字典�
 import asyncio
 
 import pytest
-from fastapi import HTTPException
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
 
 from app.api import profile_api
 from app.api.profile_api import (
     CreateProfileRequest,
     UpdateProfileRequest,
 )
+from app.middleware.exception_handler import register_exception_handlers
 from app.models.user_profile import StudentLevel, StudentYear, UserProfile
 
 
@@ -58,10 +60,35 @@ class TestCreateProfile:
         assert stored.enrollment_year == 2024
         assert stored.student_year == StudentYear.YEAR_3
 
-    def test_invalid_role_500(self, fresh_db):
-        with pytest.raises(HTTPException) as exc_info:
-            run(profile_api.create_profile(CreateProfileRequest(user_id="u3", role="invalid")))
-        assert exc_info.value.status_code == 500
+    def test_invalid_role_is_generic_500_without_leak(self, fresh_db):
+        # 非法枚举值由 create_profile 内部捕获后统一包装，响应不得外泄内部细节。
+        app = FastAPI()
+        register_exception_handlers(app)
+        app.include_router(profile_api.router)
+        client = TestClient(app, raise_server_exceptions=False)
+
+        resp = client.post("/api/profile", json={"user_id": "u3", "role": "invalid"})
+
+        assert resp.status_code == 500
+        assert "UserRole" not in resp.text
+        assert resp.json()["message"] == "系统内部错误"
+
+    def test_internal_error_is_generic(self, fresh_db, monkeypatch):
+        def boom(**kwargs):
+            raise RuntimeError("内部细节 /opt/secret/model")
+
+        monkeypatch.setattr(profile_api, "UserProfile", boom)
+
+        app = FastAPI()
+        register_exception_handlers(app)
+        app.include_router(profile_api.router)
+        client = TestClient(app, raise_server_exceptions=False)
+
+        resp = client.post("/api/profile", json={"user_id": "u4"})
+
+        assert resp.status_code == 500
+        assert "secret" not in resp.text
+        assert resp.json()["message"] == "系统内部错误"
 
 
 class TestGetProfile:

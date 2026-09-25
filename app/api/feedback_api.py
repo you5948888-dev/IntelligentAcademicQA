@@ -1,9 +1,9 @@
 """反馈API路由。"""
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
 
-from ..core import get_logger
+from ..core import ExceptionFactory, get_logger
 from ..services.feedback_service import FeedbackService
 from ..services.recommendation_service import RecommendationService
 
@@ -37,8 +37,8 @@ async def submit_feedback(request: SubmitFeedbackRequest):
         )
         return {"status": "success", "data": feedback}
     except Exception as e:
-        logger.error(f"提交反馈失败: {e}")
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        logger.exception(f"提交反馈失败: {e}")
+        raise ExceptionFactory.wrap_exception(e) from e
 
 
 @router.get("/feedbacks/statistics", summary="获取反馈统计")
@@ -48,8 +48,8 @@ async def get_feedback_statistics():
         stats = FeedbackService.get_feedback_statistics()
         return {"status": "success", "data": stats}
     except Exception as e:
-        logger.error(f"获取反馈统计失败: {e}")
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        logger.exception(f"获取反馈统计失败: {e}")
+        raise ExceptionFactory.wrap_exception(e) from e
 
 
 @router.get("/feedbacks/recent", summary="获取最近反馈")
@@ -62,8 +62,8 @@ async def get_recent_feedbacks(
         feedbacks = FeedbackService.get_recent_feedbacks(limit=limit, offset=offset)
         return {"status": "success", "data": feedbacks}
     except Exception as e:
-        logger.error(f"获取反馈列表失败: {e}")
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        logger.exception(f"获取反馈列表失败: {e}")
+        raise ExceptionFactory.wrap_exception(e) from e
 
 
 @router.get("/recommendations", summary="获取问题推荐")
@@ -79,8 +79,8 @@ async def get_recommendations(
         )
         return {"status": "success", "data": recommendations}
     except Exception as e:
-        logger.error(f"获取推荐失败: {e}")
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        logger.exception(f"获取推荐失败: {e}")
+        raise ExceptionFactory.wrap_exception(e) from e
 
 
 @router.get("/recommendations/similar", summary="获取相似问题")
@@ -96,5 +96,5 @@ async def get_similar_questions(
         )
         return {"status": "success", "data": similar}
     except Exception as e:
-        logger.error(f"获取相似问题失败: {e}")
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        logger.exception(f"获取相似问题失败: {e}")
+        raise ExceptionFactory.wrap_exception(e) from e

@@ -9,7 +9,7 @@ from typing import Dict
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from ..core import get_logger
+from ..core import ExceptionFactory, get_logger
 from ..models.user_profile import (
     ScenarioDetector,
     StudentLevel,
@@ -77,8 +77,8 @@ async def create_profile(request: CreateProfileRequest):
             },
         }
     except Exception as e:
-        logger.error(f"创建用户画像失败: {e}")
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        logger.exception(f"创建用户画像失败: {e}")
+        raise ExceptionFactory.wrap_exception(e) from e
 
 
 @router.get("/{user_id}", summary="获取用户画像")

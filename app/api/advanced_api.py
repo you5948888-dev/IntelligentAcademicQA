@@ -8,7 +8,7 @@ from typing import List
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from ..core import get_logger
+from ..core import ExceptionFactory, get_logger
 from ..human_in_loop import get_human_in_loop
 from ..memory import get_memory_manager
 from ..reflection import reflect_answer
@@ -40,8 +40,8 @@ async def get_memory_context(
             },
         }
     except Exception as e:
-        logger.error(f"获取上下文失败: {e}")
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        logger.exception(f"获取上下文失败: {e}")
+        raise ExceptionFactory.wrap_exception(e) from e
 
 
 @router.post("/memory/message", summary="添加消息到记忆")
@@ -57,8 +57,8 @@ async def add_memory_message(
         manager.add_message(content, role)
         return {"status": "success"}
     except Exception as e:
-        logger.error(f"添加消息失败: {e}")
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        logger.exception(f"添加消息失败: {e}")
+        raise ExceptionFactory.wrap_exception(e) from e
 
 
 @router.get("/memory/search", summary="搜索历史记忆")
@@ -73,8 +73,8 @@ async def search_memory(
         results = manager.search_history(query, limit)
         return {"status": "success", "data": results}
     except Exception as e:
-        logger.error(f"搜索记忆失败: {e}")
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        logger.exception(f"搜索记忆失败: {e}")
+        raise ExceptionFactory.wrap_exception(e) from e
 
 
 # ========== 反思 API ==========
@@ -105,8 +105,8 @@ async def evaluate_answer(request: ReflectRequest):
         )
         return {"status": "success", "data": result.to_dict()}
     except Exception as e:
-        logger.error(f"评估失败: {e}")
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        logger.exception(f"评估失败: {e}")
+        raise ExceptionFactory.wrap_exception(e) from e
 
 
 # ========== 人工干预 API ==========
@@ -128,8 +128,8 @@ async def get_pending_reviews(limit: int = Query(10)):
         reviews = hitl.get_pending_reviews(limit)
         return {"status": "success", "data": [r.to_dict() for r in reviews]}
     except Exception as e:
-        logger.error(f"获取待审核列表失败: {e}")
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        logger.exception(f"获取待审核列表失败: {e}")
+        raise ExceptionFactory.wrap_exception(e) from e
 
 
 @router.post("/review/{request_id}/approve", summary="批准审核")
@@ -144,8 +144,8 @@ async def approve_review(request_id: str, request: ReviewActionRequest):
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"批准审核失败: {e}")
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        logger.exception(f"批准审核失败: {e}")
+        raise ExceptionFactory.wrap_exception(e) from e
 
 
 @router.post("/review/{request_id}/reject", summary="拒绝审核")
@@ -160,8 +160,8 @@ async def reject_review(request_id: str, request: ReviewActionRequest):
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"拒绝审核失败: {e}")
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        logger.exception(f"拒绝审核失败: {e}")
+        raise ExceptionFactory.wrap_exception(e) from e
 
 
 @router.post("/review/{request_id}/modify", summary="修改答案")
@@ -184,8 +184,8 @@ async def modify_review(request_id: str, request: ReviewActionRequest):
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"修改答案失败: {e}")
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        logger.exception(f"修改答案失败: {e}")
+        raise ExceptionFactory.wrap_exception(e) from e
 
 
 @router.get("/review/statistics", summary="获取审核统计")
@@ -196,5 +196,5 @@ async def get_review_statistics():
         stats = hitl.get_statistics()
         return {"status": "success", "data": stats}
     except Exception as e:
-        logger.error(f"获取统计失败: {e}")
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        logger.exception(f"获取统计失败: {e}")
+        raise ExceptionFactory.wrap_exception(e) from e

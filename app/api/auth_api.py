@@ -3,7 +3,7 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 
-from ..core import get_logger
+from ..core import ExceptionFactory, get_logger
 from ..core.auth import AuthService, require_auth
 
 logger = get_logger(__name__)
@@ -75,8 +75,8 @@ async def login(request: LoginRequest):
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"登录失败: {e}")
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        logger.exception(f"登录失败: {e}")
+        raise ExceptionFactory.wrap_exception(e) from e
 
 
 @router.post("/register", summary="用户注册")
@@ -109,8 +109,8 @@ async def register(request: RegisterRequest):
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"注册失败: {e}")
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        logger.exception(f"注册失败: {e}")
+        raise ExceptionFactory.wrap_exception(e) from e
 
 
 @router.get("/me", summary="获取当前用户信息")
@@ -141,5 +141,5 @@ async def refresh_token(user: dict = Depends(require_auth)):
             },
         }
     except Exception as e:
-        logger.error(f"刷新Token失败: {e}")
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        logger.exception(f"刷新Token失败: {e}")
+        raise ExceptionFactory.wrap_exception(e) from e
