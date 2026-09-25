@@ -14,6 +14,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import app.agents.base_agent as base_agent
+import app.agents.router as router_module
 import app.services.recommendation_service as recommendation_service
 from app.agents import (
     AgentCoordinator,
@@ -26,9 +27,12 @@ from app.agents import (
     TaskOrchestrator,
     TaskPlan,
     TaskPlanner,
+    get_coordinator,
     orchestrate_agents,
 )
 from app.agents.collaboration import ParallelExecutor, TaskStatus
+from app.core.exceptions import BaseException as AppBaseException
+from app.core.exceptions import ErrorCode, NotFoundException
 
 
 class _FakeLLM:
@@ -571,6 +575,9 @@ class TestUpstreamTextExtraction:
     def test_tolerates_non_dict_input(self, value):
         assert base_agent._extract_upstream_text(value) == ""
 
+    def test_skips_non_dict_entries(self):
+        assert base_agent._extract_upstream_text({"t1": "纯文本", "t2": None}) == ""
+
     def test_skips_unknown_result_shapes(self):
         assert base_agent._extract_upstream_text({"t1": {"status": "success"}}) == ""
 
@@ -711,3 +718,269 @@ class TestProcessOrchestrated:
 
         assert result["mode"] == "orchestrate"
         assert result["answer"] == ""
+
+
+# ---------------------------------------------------------------------------
+# AgentCoordinator 注册 / 分发
+# ---------------------------------------------------------------------------
+
+
+class _CoordinatorStubAgent:
+    """协调器桩智能体：可配置返回值或抛错，并记录入参。"""
+
+    def __init__(self, role, result=None, error=None):
+        self.role = role
+        self.name = f"stub-{role.value}"
+        self.error = error
+        self.result = result if result is not None else {"status": "success"}
+        self.payloads = []
+
+    def process(self, input_data):
+        self.payloads.append(input_data)
+        if self.error is not None:
+            raise self.error
+        return dict(self.result)
+
+
+@pytest.fixture
+def coordinator(monkeypatch):
+    """重置协调器单例状态，避免用例之间相互污染。"""
+    monkeypatch.setattr(AgentCoordinator, "_agents", {})
+    monkeypatch.setattr(AgentCoordinator, "_initialized", False)
+    return AgentCoordinator
+
+
+def _register(role, result=None, error=None):
+    """注册桩智能体，并冻结初始化，防止 initialize 用真实智能体覆盖桩。"""
+    agent = _CoordinatorStubAgent(role, result=result, error=error)
+    AgentCoordinator.register_agent(agent)
+    AgentCoordinator._initialized = True
+    return agent
+
+
+@pytest.fixture
+def set_enabled_agents(monkeypatch):
+    """替换路由的启用清单读取，避免受真实 config.yaml 影响。"""
+
+    def _set(roles):
+        monkeypatch.setattr(
+            router_module.AgentRouter,
+            "get_enabled_agents",
+            classmethod(lambda cls: list(roles)),
+        )
+
+    return _set
+
+
+@pytest.fixture
+def set_should_use_agents(monkeypatch):
+    """替换路由判断，直接指定走简单流程还是多智能体流程。"""
+
+    def _set(flag):
+        monkeypatch.setattr(
+            router_module.AgentRouter,
+            "should_use_agents",
+            classmethod(lambda cls, query: flag),
+        )
+
+    return _set
+
+
+class TestCoordinatorRegistry:
+    def test_initialize_registers_all_default_agents(self, coordinator):
+        coordinator.initialize()
+
+        assert set(coordinator._agents) == {role.value for role in AgentRole}
+        info = coordinator.get_agents_info()
+        assert len(info) == 4
+        assert all(entry["name"] and entry["role"] for entry in info)
+
+    def test_initialize_is_idempotent(self, coordinator):
+        coordinator.initialize()
+        snapshot = dict(coordinator._agents)
+
+        coordinator.initialize()
+
+        assert coordinator._agents == snapshot
+
+    def test_get_agents_info_initializes_lazily(self, coordinator):
+        # 未显式初始化时，信息查询自身会完成懒加载。
+        info = coordinator.get_agents_info()
+
+        assert len(info) == 4
+        assert coordinator._initialized is True
+
+    def test_get_agent_unknown_returns_none(self, coordinator):
+        coordinator.initialize()
+
+        assert coordinator.get_agent("ghost") is None
+
+    def test_get_coordinator_returns_singleton(self):
+        assert get_coordinator() is AgentCoordinator()
+
+
+class TestCoordinatorProcess:
+    def test_returns_agent_result(self, coordinator):
+        _register(AgentRole.QA, result={"status": "success", "answer": "答案"})
+
+        assert coordinator.process("qa", {"query": "学分"}) == {
+            "status": "success",
+            "answer": "答案",
+        }
+
+    def test_unknown_role_raises_not_found_after_lazy_init(self, coordinator):
+        with pytest.raises(NotFoundException) as exc_info:
+            coordinator.process("ghost", {})
+
+        assert coordinator._initialized is True
+        assert exc_info.value.status_code == 404
+        assert exc_info.value.code == ErrorCode.NOT_FOUND
+
+    def test_unexpected_error_is_wrapped_without_leaking(self, coordinator):
+        _register(AgentRole.QA, error=RuntimeError("内部细节 /opt/secret/model"))
+
+        with pytest.raises(AppBaseException) as exc_info:
+            coordinator.process("qa", {"query": "学分"})
+
+        assert exc_info.value.status_code == 500
+        # 内部细节只进日志，不得透传给调用方。
+        assert exc_info.value.detail == "系统内部错误"
+        assert "secret" not in str(exc_info.value)
+
+
+class TestCoordinatorRouting:
+    def test_simple_flow_uses_only_qa(self, coordinator, set_should_use_agents):
+        set_should_use_agents(False)
+        agent = _register(AgentRole.QA, result={"status": "success", "answer": "简单答案"})
+
+        result = coordinator.process_with_routing("学分要求", {"retrieval_context": "证据"})
+
+        assert result["mode"] == "simple"
+        assert result["answer"] == "简单答案"
+        assert agent.payloads == [{"query": "学分要求", "retrieval_context": "证据"}]
+
+    def test_complex_flow_is_selected_by_router(
+        self, coordinator, set_should_use_agents, set_enabled_agents
+    ):
+        set_should_use_agents(True)
+        set_enabled_agents([])
+        _register(AgentRole.QA, result={"status": "success", "answer": "复杂答案"})
+
+        result = coordinator.process_with_routing("对比A和B", {})
+
+        assert result["mode"] == "multi_agent"
+        assert result["answer"] == "复杂答案"
+
+
+class TestCoordinatorComplex:
+    def test_qa_only_when_no_extra_agents(self, coordinator, set_enabled_agents):
+        set_enabled_agents([])
+        _register(AgentRole.QA, result={"status": "success", "answer": "答案"})
+
+        result = coordinator.process_complex("学分要求", {})
+
+        assert result == {
+            "mode": "multi_agent",
+            "enabled_agents": [],
+            "qa": {"status": "success", "answer": "答案"},
+            "answer": "答案",
+        }
+
+    def test_reviewer_pass_sets_confidence(self, coordinator, set_enabled_agents):
+        set_enabled_agents(["qa", "reviewer"])
+        _register(AgentRole.QA, result={"status": "success", "answer": "答案"})
+        reviewer = _register(
+            AgentRole.REVIEWER,
+            result={
+                "status": "success",
+                "review": {"is_valid": True, "confidence": 0.9, "suggestions": []},
+            },
+        )
+
+        result = coordinator.process_complex("学分要求", {"retrieval_context": "证据"})
+
+        assert result["confidence"] == 0.9
+        assert "need_regenerate" not in result
+        assert reviewer.payloads[0] == {
+            "answer": "答案",
+            "context": "证据",
+            "query": "学分要求",
+        }
+
+    def test_reviewer_failure_requests_regeneration(self, coordinator, set_enabled_agents):
+        set_enabled_agents(["qa", "reviewer"])
+        _register(AgentRole.QA, result={"status": "success", "answer": "答案"})
+        _register(
+            AgentRole.REVIEWER,
+            result={
+                "status": "success",
+                "review": {"is_valid": False, "confidence": 0.2, "suggestions": ["补充数据"]},
+            },
+        )
+
+        result = coordinator.process_complex("学分要求", {})
+
+        assert result["need_regenerate"] is True
+        assert result["review_suggestions"] == ["补充数据"]
+
+    def test_reviewer_exception_is_isolated(self, coordinator, set_enabled_agents):
+        set_enabled_agents(["qa", "reviewer"])
+        _register(AgentRole.QA, result={"status": "success", "answer": "答案"})
+        _register(AgentRole.REVIEWER, error=RuntimeError("审核崩溃"))
+
+        result = coordinator.process_complex("学分要求", {})
+
+        # 审核失败不影响主答案返回；异常已包装，不透传内部细节。
+        assert result["answer"] == "答案"
+        assert result["review"]["status"] == "error"
+        assert "审核崩溃" not in result["review"]["error"]
+
+    def test_reviewer_skipped_when_qa_failed(self, coordinator, set_enabled_agents):
+        set_enabled_agents(["qa", "reviewer"])
+        _register(AgentRole.QA, result={"status": "error", "error": "问答失败"})
+
+        result = coordinator.process_complex("学分要求", {})
+
+        assert "review" not in result
+
+    def test_recommender_adds_recommendations(self, coordinator, set_enabled_agents):
+        set_enabled_agents(["qa", "recommender"])
+        _register(AgentRole.QA, result={"status": "success", "answer": "答案"})
+        recommender = _register(
+            AgentRole.RECOMMENDER,
+            result={"status": "success", "recommendations": ["问题A"]},
+        )
+        context = {"history": [{"role": "user", "content": "上一轮"}]}
+
+        result = coordinator.process_complex("推荐课程", context)
+
+        assert result["recommendations"] == ["问题A"]
+        assert recommender.payloads[0] == {
+            "query": "推荐课程",
+            "context": context,
+            "history": [{"role": "user", "content": "上一轮"}],
+        }
+
+    def test_recommender_exception_is_isolated(self, coordinator, set_enabled_agents):
+        set_enabled_agents(["qa", "recommender"])
+        _register(AgentRole.QA, result={"status": "success", "answer": "答案"})
+        _register(AgentRole.RECOMMENDER, error=RuntimeError("推荐崩溃"))
+
+        result = coordinator.process_complex("推荐课程", {})
+
+        assert result["recommendations"] == []
+
+
+class TestCoordinatorOrchestratedInit:
+    def test_initializes_lazily(self, coordinator, set_enabled_agents, monkeypatch):
+        set_enabled_agents([])
+        monkeypatch.setattr(
+            AgentCoordinator,
+            "get_agent",
+            classmethod(lambda cls, role: _StubRoleAgent(role, [])),
+        )
+
+        result = asyncio.run(AgentCoordinator.process_orchestrated("学分要求是多少", {}))
+
+        assert coordinator._initialized is True
+        assert result["mode"] == "orchestrate"

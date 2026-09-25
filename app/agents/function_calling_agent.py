@@ -170,8 +170,8 @@ class FunctionCallingAgent:
         llm = self._get_llm()
 
         try:
-            # 简单的消息拼接
-            prompt = "\n".join([f"{m['role']}: {m['content']}" for m in messages])
+            # 简单的消息拼接（工具调用轮次的 assistant 消息只有 tool_calls，无 content）
+            prompt = "\n".join([f"{m['role']}: {m.get('content', '')}" for m in messages])
             response = llm.invoke(prompt)
             return {"content": response, "tool_calls": None}
         except Exception as e:
