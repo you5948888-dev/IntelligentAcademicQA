@@ -16,8 +16,8 @@ from ..core import get_logger
 
 logger = get_logger(__name__)
 
-# 项目标识（用于数据隔离）
-PROJECT_NAME = "AgentFlow"
+# 项目标识（Neo4j 节点标签命名空间，用于多项目数据隔离）
+PROJECT_NAME = "AcademicQA"
 
 
 class EntityType(StrEnum):
