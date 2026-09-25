@@ -6,6 +6,7 @@
 3. `get_rag_chain`：把检索结果拼进提示词，并补充参考依据。
 """
 
+from types import SimpleNamespace
 from typing import Any
 
 from langchain_core.documents import Document
@@ -284,7 +285,9 @@ def get_rag_chain(retrieve_result: dict[str, Any], llm=None):
             }
         )
 
-    return type("RAGChain", (), {"invoke": _invoke, "astream": _async_stream(_invoke)})()
+    # 用实例属性承载两个函数：若挂到动态类上会被描述符协议当作绑定方法，
+    # 调用期会多注入一个 self，导致 invoke/astream 直接抛 TypeError 而恒走兜底文案。
+    return SimpleNamespace(invoke=_invoke, astream=_async_stream(_invoke))
 
 
 def _async_stream(sync_invoke):
