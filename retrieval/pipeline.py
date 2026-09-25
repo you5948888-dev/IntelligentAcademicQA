@@ -209,8 +209,9 @@ def retrieve_documents(
     # 第八步：去重 + 重排，把多路召回结果收敛为最相关的一组证据。
     retrieved_documents = deduplicate_documents(retrieved_documents)
     if enable_rerank and retrieved_documents:
+        # rerank_documents(query, documents, top_n, enable_rerank)：top_n 即最终保留条数。
         retrieved_documents = rerank_documents(
-            rewritten_query, retrieved_documents, top_k=requested_k
+            rewritten_query, retrieved_documents, requested_k, True
         )
     else:
         retrieved_documents = retrieved_documents[:requested_k]
@@ -254,47 +255,97 @@ def build_rag_prompt() -> PromptTemplate:
     )
 
 
+def is_openai_chat_client(llm: Any) -> bool:
+    """判断是否为 openai 兼容的原生 client（默认 provider 返回的就是它）。"""
+
+    completions = getattr(getattr(llm, "chat", None), "completions", None)
+    return callable(getattr(completions, "create", None))
+
+
+def resolve_model_name(llm: Any) -> str:
+    """client 自带模型名优先，否则回落到当前 LLM 配置。"""
+
+    for attribute in ("model", "model_name"):
+        name = getattr(llm, attribute, None)
+        if isinstance(name, str) and name:
+            return name
+    return str(get_llm_config().get("model", ""))
+
+
+def complete_with_openai(llm: Any, prompt_text: str) -> str:
+    """用原生 client 做一次非流式生成。"""
+
+    response = llm.chat.completions.create(
+        model=resolve_model_name(llm),
+        messages=[{"role": "user", "content": prompt_text}],
+    )
+    return response.choices[0].message.content or ""
+
+
+def stream_with_openai(llm: Any, prompt_text: str):
+    """用原生 client 逐 token 产出增量，保留前端的打字机式流式显示。"""
+
+    stream = llm.chat.completions.create(
+        model=resolve_model_name(llm),
+        messages=[{"role": "user", "content": prompt_text}],
+        stream=True,
+    )
+    for event in stream:
+        choices = getattr(event, "choices", None) or []
+        if not choices:
+            continue
+        delta = getattr(choices[0].delta, "content", None)
+        if delta:
+            yield delta
+
+
 def get_rag_chain(retrieve_result: dict[str, Any], llm=None):
-    """把检索证据、历史对话、用户问题和提示词串成 LangChain 调用链。"""
+    """把检索证据、历史对话、用户问题和提示词串成可调用的生成链。"""
 
     if llm is None:
         llm = get_llm()
 
     prompt = build_rag_prompt()
-    # llm 可能是 langchain Runnable（ChatOpenAI 等），也可能是 openai 原生 client。
-    # 只有 Runnable 才能用 LCEL 管道；非 Runnable 时不在装配期抛错，而是把失败推迟到
-    # 调用期，交由 invoke_rag 的 fallback 接管，保证整条流式协议仍能完整输出。
-    try:
-        chain = prompt | llm | StrOutputParser()
-    except Exception:
-        chain = None
+    use_openai_client = is_openai_chat_client(llm)
+    # llm 可能是 langchain Runnable（通义等），也可能是 openai 兼容的原生 client
+    # （默认 provider openai_compatible 走这条，无法参与 LCEL 管道）。
+    chain = None
+    if not use_openai_client:
+        try:
+            chain = prompt | llm | StrOutputParser()
+        except Exception:
+            chain = None
 
-    def _make_chain():
-        if chain is not None:
-            return chain
-        raise ValueError("LLM 不是 langchain Runnable，生成链路不可用（由上层 fallback 接管）。")
+    def _render(input_data: dict[str, Any]) -> str:
+        return prompt.format(
+            context=format_docs(retrieve_result["documents"]),
+            history=format_history(input_data.get("history", [])),
+            query=input_data.get("query", ""),
+        )
 
     def _invoke(input_data: dict[str, Any]) -> str:
-        context = format_docs(retrieve_result["documents"])
-        history = format_history(input_data.get("history", []))
-        return _make_chain().invoke(
-            {
-                "context": context,
-                "history": history,
-                "query": input_data.get("query", ""),
-            }
-        )
+        if chain is not None:
+            return chain.invoke(
+                {
+                    "context": format_docs(retrieve_result["documents"]),
+                    "history": format_history(input_data.get("history", [])),
+                    "query": input_data.get("query", ""),
+                }
+            )
+        if use_openai_client:
+            return complete_with_openai(llm, _render(input_data))
+        raise ValueError("LLM 不是 langchain Runnable，生成链路不可用（由上层 fallback 接管）。")
+
+    async def _astream(input_data: dict[str, Any]):
+        if chain is not None:
+            yield _invoke(input_data)
+            return
+        if use_openai_client:
+            for delta in stream_with_openai(llm, _render(input_data)):
+                yield delta
+            return
+        raise ValueError("LLM 不是 langchain Runnable，生成链路不可用（由上层 fallback 接管）。")
 
     # 用实例属性承载两个函数：若挂到动态类上会被描述符协议当作绑定方法，
     # 调用期会多注入一个 self，导致 invoke/astream 直接抛 TypeError 而恒走兜底文案。
-    return SimpleNamespace(invoke=_invoke, astream=_async_stream(_invoke))
-
-
-def _async_stream(sync_invoke):
-    """为同步调用链补一个简易 async generator，兼容 FastAPI 流式接口。"""
-
-    async def _stream(input_data: dict[str, Any]):
-        result = sync_invoke(input_data)
-        yield result
-
-    return _stream
+    return SimpleNamespace(invoke=_invoke, astream=_astream)

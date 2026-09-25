@@ -4,13 +4,33 @@
 不加载 reranker，只验证主流程的编排逻辑与分支收敛。
 """
 
+import inspect
 from types import SimpleNamespace
 
 import pytest
 from langchain_core.documents import Document
 from langchain_core.runnables import RunnableLambda
 
-from retrieval import pipeline
+from retrieval import intent, pipeline, query_expansion, search
+
+# 主流程每一处外部调用对应的真实函数：用于校验调用参数与真实签名一致。
+REAL_FUNCTIONS = {
+    "rephrase_query_cached": query_expansion.rephrase_query_cached,
+    "classify_intent_cached": intent.classify_intent_cached,
+    "extract_major_filter": intent.extract_major_filter,
+    "apply_program_scope_filter": intent.apply_program_scope_filter,
+    "get_vectorstore": search.get_vectorstore,
+    "generate_multi_queries_cached": query_expansion.generate_multi_queries_cached,
+    "generate_hyde_document_cached": query_expansion.generate_hyde_document_cached,
+    "detect_query_hints": search.detect_query_hints,
+    "build_comparison_queries": search.build_comparison_queries,
+    "advanced_hybrid_search": search.advanced_hybrid_search,
+    "fetch_documents": search.fetch_documents,
+    "bm25_search": search.bm25_search,
+    "deduplicate_documents": search.deduplicate_documents,
+    "rerank_documents": search.rerank_documents,
+    "lexical_overlap_score": search.lexical_overlap_score,
+}
 
 # `apply_program_scope_filter` 的桩返回值：普通本科查询排除专升本培养方案。
 SCOPE_FILTER = {"college": {"$ne": "专升本"}}
@@ -27,10 +47,42 @@ EVIDENCE = Document(
 )
 
 
+def _record(records: dict[str, list], name: str, value):
+    """返回记录调用参数、并固定返回 value 的桩函数。"""
+
+    def fake(*args, **kwargs):
+        records.setdefault(name, []).append({"args": args, "kwargs": kwargs})
+        return value
+
+    return fake
+
+
 def _doc(content: str, **meta) -> Document:
     metadata = {"source_file": "x.pdf", "page": 1}
     metadata.update(meta)
     return Document(page_content=content, metadata=metadata)
+
+
+def _openai_client(captured: dict, deltas: list[str], model: str | None = None):
+    """构造 openai 兼容 client 的替身：既能非流式补全，也能流式产出增量。"""
+
+    class _Client:
+        def __init__(self):
+            self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
+            if model is not None:
+                self.model = model
+
+        def _create(self, **kwargs):
+            captured.update(kwargs)
+            if kwargs.get("stream"):
+                return [
+                    SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content=delta))])
+                    for delta in deltas
+                ]
+            message = SimpleNamespace(content="".join(deltas))
+            return SimpleNamespace(choices=[SimpleNamespace(message=message)])
+
+    return _Client()
 
 
 @pytest.fixture
@@ -38,13 +90,6 @@ def stub(monkeypatch):
     """替换主流程的全部外部依赖，返回可断言的调用记录。"""
     records: dict[str, list] = {}
     hits = [{"document": EVIDENCE, "final_score": 0.9, "score_breakdown": ["hybrid 召回"]}]
-
-    def recorder(name, value):
-        def fake(*args, **kwargs):
-            records.setdefault(name, []).append({"args": args, "kwargs": kwargs})
-            return value
-
-        return fake
 
     for name, value in {
         "get_llm": "STUB_LLM",
@@ -64,7 +109,7 @@ def stub(monkeypatch):
         "rerank_documents": [EVIDENCE],
         "lexical_overlap_score": 0.5,
     }.items():
-        monkeypatch.setattr(pipeline, name, recorder(name, value))
+        monkeypatch.setattr(pipeline, name, _record(records, name, value))
 
     return SimpleNamespace(records=records, hits=hits, documents=[EVIDENCE])
 
@@ -129,7 +174,7 @@ class TestRetrieveDocuments:
         pipeline.retrieve_documents({"query": "q"}, llm="LLM", options={"top_k": top_k})
 
         assert stub.records["advanced_hybrid_search"][0]["args"][3] == expected_base
-        assert stub.records["rerank_documents"][0]["kwargs"] == {"top_k": expected_requested}
+        assert stub.records["rerank_documents"][0]["args"][2] == expected_requested
 
     def test_multi_query_and_hyde_can_be_disabled(self, stub):
         pipeline.retrieve_documents(
@@ -256,10 +301,12 @@ class TestRerankAndTruncation:
         pipeline.retrieve_documents({"query": "q"}, llm="LLM", options={"top_k": 4})
 
         assert stub.records["deduplicate_documents"][0]["args"][0] == stub.documents
-        rerank = stub.records["rerank_documents"][0]
-        assert rerank["args"][0] == "改写后问题"
-        assert rerank["args"][1] == stub.documents
-        assert rerank["kwargs"] == {"top_k": 4}
+        assert stub.records["rerank_documents"][0]["args"] == (
+            "改写后问题",
+            stub.documents,
+            4,
+            True,
+        )
 
     def test_rerank_disabled_truncates_to_requested_k(self, stub, monkeypatch):
         docs = [_doc(f"第{i}条证据内容足够长以满足长度要求", page=i) for i in range(3)]
@@ -280,6 +327,35 @@ class TestRerankAndTruncation:
         assert "rerank_documents" not in stub.records
         assert result["documents"] == []
         assert result["sources"] == []
+
+
+class TestCallSignatures:
+    """主流程与真实检索函数的签名一致性。
+
+    桩件通常宽容 `**kwargs`，一旦真实函数签名漂移（例如重排参数名不一致），
+    单测仍会全绿而线上整条链路在调用期抛异常，这里用真实签名逐次绑定来兜住。
+    """
+
+    def test_recorded_calls_bind_to_real_signatures(self, stub, monkeypatch):
+        comparison = {"is_comparison": True, "mentioned_majors": ["计算机", "软件工程"]}
+        monkeypatch.setattr(
+            pipeline, "detect_query_hints", _record(stub.records, "detect_query_hints", comparison)
+        )
+        pipeline.retrieve_documents({"query": "对比计算机与软件工程"}, llm="LLM")
+
+        monkeypatch.setattr(
+            pipeline,
+            "fetch_documents",
+            _record(stub.records, "fetch_documents", stub.documents),
+        )
+        pipeline.retrieve_documents(
+            {"query": "q"}, llm="LLM", options={"search_type": "similarity"}
+        )
+
+        assert set(REAL_FUNCTIONS) <= set(stub.records)
+        for name, real in REAL_FUNCTIONS.items():
+            for call in stub.records[name]:
+                inspect.signature(real).bind(*call["args"], **call["kwargs"])
 
 
 class TestBuildRagPrompt:
@@ -333,11 +409,60 @@ class TestGetRagChain:
         # 内容过短的碎片不作为证据进入提示词。
         assert "太短" not in text
 
+    def test_openai_compatible_client_completes(self, monkeypatch):
+        monkeypatch.setattr(pipeline, "get_llm_config", lambda: {"model": "deepseek-chat"})
+        captured: dict = {}
+        client = _openai_client(captured, deltas=["真实", "答案"])
+
+        chain = pipeline.get_rag_chain({"documents": [EVIDENCE]}, llm=client)
+
+        assert chain.invoke({"query": "学分要求", "history": []}) == "真实答案"
+        assert "【证据 1】" in captured["messages"][0]["content"]
+
+    def test_openai_compatible_client_prefers_own_model_name(self, monkeypatch):
+        monkeypatch.setattr(pipeline, "get_llm_config", lambda: {"model": "配置里的模型"})
+        captured: dict = {}
+        client = _openai_client(captured, deltas=["答案"], model="client-自带模型")
+
+        pipeline.get_rag_chain({"documents": []}, llm=client).invoke({"query": "q", "history": []})
+
+        assert captured["model"] == "client-自带模型"
+
+    async def test_openai_compatible_client_streams_deltas(self, monkeypatch):
+        monkeypatch.setattr(pipeline, "get_llm_config", lambda: {"model": "deepseek-chat"})
+        client = _openai_client({}, deltas=["按", "点", "作答"])
+
+        chain = pipeline.get_rag_chain({"documents": []}, llm=client)
+
+        chunks = [chunk async for chunk in chain.astream({"query": "q", "history": []})]
+        assert chunks == ["按", "点", "作答"]
+
+    async def test_openai_stream_skips_events_without_content(self):
+        events = [
+            SimpleNamespace(choices=[]),
+            SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content=None))]),
+            SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content="有内容"))]),
+        ]
+        client = SimpleNamespace(
+            chat=SimpleNamespace(completions=SimpleNamespace(create=lambda **kwargs: events))
+        )
+
+        chain = pipeline.get_rag_chain({"documents": []}, llm=client)
+
+        chunks = [chunk async for chunk in chain.astream({"query": "q", "history": []})]
+        assert chunks == ["有内容"]
+
     def test_non_runnable_llm_fails_at_invoke(self):
         chain = pipeline.get_rag_chain({"documents": []}, llm=SimpleNamespace())
 
         with pytest.raises(ValueError, match="Runnable"):
             chain.invoke({"query": "q", "history": []})
+
+    async def test_non_runnable_llm_fails_on_stream(self):
+        chain = pipeline.get_rag_chain({"documents": []}, llm=SimpleNamespace())
+
+        with pytest.raises(ValueError, match="Runnable"):
+            [chunk async for chunk in chain.astream({"query": "q", "history": []})]
 
     async def test_astream_yields_single_result(self):
         chain = pipeline.get_rag_chain(
