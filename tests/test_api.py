@@ -387,6 +387,14 @@ class TestEnterpriseAuditEndpoints:
         assert resp.status_code == 422
         assert enterprise_stubs.audit.query_calls == []
 
+    @pytest.mark.parametrize("params", [{"action": "nope"}, {"level": "nope"}])
+    def test_logs_reject_unknown_enum_value(self, enterprise_client, enterprise_stubs, params):
+        # 非法枚举值应在入口被拦下（422），不得穿透成 500。
+        resp = enterprise_client.get("/api/enterprise/audit/logs", params=params)
+
+        assert resp.status_code == 422
+        assert enterprise_stubs.audit.query_calls == []
+
     def test_stats(self, enterprise_client, enterprise_stubs):
         resp = enterprise_client.get("/api/enterprise/audit/stats")
 

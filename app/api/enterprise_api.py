@@ -111,20 +111,17 @@ async def get_user_permissions(user_id: str):
 
 @router.get("/audit/logs", summary="获取审计日志")
 async def get_audit_logs(
-    action: str | None = Query(None, description="动作过滤"),
+    action: AuditAction | None = Query(None, description="动作过滤"),
     user_id: str | None = Query(None, description="用户ID过滤"),
-    level: str | None = Query(None, description="级别过滤"),
+    level: AuditLevel | None = Query(None, description="级别过滤"),
     limit: int = Query(100, ge=1, le=1000),
     offset: int = Query(0, ge=0),
 ):
     """获取审计日志。"""
-    action_enum = AuditAction(action) if action else None
-    level_enum = AuditLevel(level) if level else None
-
     logs = audit_logger.get_logs(
-        action=action_enum,
+        action=action,
         user_id=user_id,
-        level=level_enum,
+        level=level,
         limit=limit,
         offset=offset,
     )
