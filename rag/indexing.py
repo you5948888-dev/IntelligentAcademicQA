@@ -2,7 +2,7 @@
 
 答辩定位：
 - 文档来源：`knowledge_base/` 和 `knowledge_base/uploads/`。
-- 文档解析：PDF 走 `table_extractor.py`，其他格式走 LangChain Loader。
+- 文档解析：PDF 走 `rag/table_extractor.py`，其他格式走 LangChain Loader。
 - 文档切块：表格单独保留，普通文本按长度和中文标点切分。
 - 向量库：使用本地 BGE embedding 写入 Chroma `vectorstore/`。
 """
@@ -26,11 +26,11 @@ from langchain_community.document_loaders import (
 from langchain_core.documents import Document
 from langchain_text_splitters import MarkdownHeaderTextSplitter, RecursiveCharacterTextSplitter
 
-from table_extractor import load_pdf_with_tables
+from rag.table_extractor import load_pdf_with_tables
 
 logger = logging.getLogger(__name__)
 
-BASE_DIR = Path(__file__).resolve().parent
+BASE_DIR = Path(__file__).resolve().parent.parent
 # 目录说明：
 # - knowledge_base：系统原始知识库，按学院/通用/上传等目录组织。
 # - vectorstore：Chroma 持久化目录，保存切块后的向量索引。

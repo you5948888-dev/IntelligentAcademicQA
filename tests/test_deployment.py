@@ -202,7 +202,7 @@ class TestChatStream:
             for chunk in chunks:
                 yield chunk
 
-        monkeypatch.setattr("rag_eval_cache.invoke_rag", fake_invoke_rag)
+        monkeypatch.setattr("rag.eval_cache.invoke_rag", fake_invoke_rag)
         monkeypatch.setattr("app.api.chat_api.create_llm", lambda model=None: object())
 
         resp = client.post("/chat/stream", json={"query": "测试", "conversation_id": 1})

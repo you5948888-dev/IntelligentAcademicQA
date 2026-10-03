@@ -354,7 +354,7 @@ class TestUpdateReindex:
 
 
 class TestReindexAll:
-    """reindex_all 用假的 indexing 模块注入，完全不触碰 Chroma / BGE。"""
+    """reindex_all 用假的 rag.indexing 模块注入，完全不触碰 Chroma / BGE。"""
 
     def _fake_indexing(self, tmp_path, monkeypatch, counts, files=None):
         import sys
@@ -368,7 +368,7 @@ class TestReindexAll:
             target.write_text("正文", encoding="utf-8")
             created.append(target)
 
-        fake = types.ModuleType("indexing")
+        fake = types.ModuleType("rag.indexing")
         fake.KNOWLEDGE_BASE_DIR = kb
         fake.SUPPORTED_EXTENSIONS = {".txt", ".pdf"}
         fake.clear_vectorstore = lambda: 7
@@ -377,7 +377,7 @@ class TestReindexAll:
             "document_count": 5,
             "uploaded_files": [p.name for p in file_list],
         }
-        monkeypatch.setitem(sys.modules, "indexing", fake)
+        monkeypatch.setitem(sys.modules, "rag.indexing", fake)
         return created
 
     def test_backfills_chunk_counts(self, svc, tmp_path, monkeypatch):

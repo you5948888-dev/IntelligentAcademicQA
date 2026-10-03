@@ -99,9 +99,9 @@ app/
 ├── knowledge_graph/   # 知识图谱
 ├── memory/            # 记忆系统
 ├── evaluation/        # 评估框架
-├── retrieval/         # 检索优化
 └── main.py            # 应用入口
 
+rag/                   # RAG 引擎包（检索 / 索引 / 问答封装）
 knowledge_base/        # 知识库（直接放文件）
 config/                # 配置文件
 docs/                  # 文档
@@ -121,7 +121,8 @@ scripts/               # 脚本
 | `app/main.py` | **应用本体**：注册全部页面（`/`、`/debug`、`/admin/knowledge`）、`/api/*` 路由与 `/chat/stream`、安全响应头与 Prometheus `/metrics` |
 | `app/api/site_api.py` | 页面入口 + 运维端点（上传/重建/缓存/溯源/Prometheus 指标） |
 | `app/core/` | 日志（含敏感信息脱敏 `SensitiveDataFilter`）、配置、数据库、JWT 认证 |
-| `retrieval/` | 检索核心：`intent.py`（意图识别→检索聚焦）、`query_expansion.py`（改写/Multi-Query/HyDE）、`search.py`（向量+BM25 混合检索、BM25 与缓存）、`pipeline.py`（检索流水线编排）、`formatting.py`（证据与来源格式化）、`constants.py`（专业/全校事务词表） |
+| `rag/retrieval/` | 检索核心：`intent.py`（意图识别→检索聚焦）、`query_expansion.py`（改写/Multi-Query/HyDE）、`search.py`（向量+BM25 混合检索、BM25 与缓存）、`pipeline.py`（检索流水线编排）、`formatting.py`（证据与来源格式化）、`constants.py`（专业/全校事务词表） |
+| `rag/` | 索引与问答封装：`indexing.py`（知识库构建入库）、`retrieve.py`（检索门面）、`eval_cache.py`（流式问答）、`source_preview.py`（原文溯源）、`table_extractor.py`（PDF 表格提取）、`cli.py`（RAG 自测脚本） |
 | `app/reflection/` | 回答反思、可解释规则评估（无需 LLM）、自动改进 |
 | `app/evaluation/` | RAGAS 风格指标（上下文相关/忠实度/答案相关/正确性） |
 | `app/agents/` `app/tools/` | 多智能体 Function Calling 与工具注册路由 |
@@ -140,7 +141,7 @@ scripts/               # 脚本
              └─ 5 层检索缓存命中优先(rewrite/intent/multi_query/hyde/hybrid result)
         → 组装证据 + 生成正文(LLM) / 无 LLM 时规则兜底
         → 流式输出四段协议: DEBUG 段 → 结构化来源 JSON → 可读来源 → 正文
-        → 经 rag_eval_cache 评估复用缓存
+        → 经 rag.eval_cache 评估复用缓存
 ```
 
 > 检索结果数量与缓存命中率经 `/metrics` 暴露（`retrieval_cache_*` 系列），可接入 Prometheus/Grafana。

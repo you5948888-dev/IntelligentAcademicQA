@@ -19,16 +19,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 REQ_FILE = ROOT / "requirements.txt"
-SCAN_SUBDIRS = ["app", "retrieval", "scripts", "core"]
+SCAN_SUBDIRS = ["app", "rag", "scripts", "core"]
 SCAN_FILES = [
     "app.py",
     "main.py",
-    "indexing.py",
-    "table_extractor.py",
-    "rag_eval_cache.py",
-    "rag.py",
-    "retrieve.py",
-    "source_preview_service.py",
     "upload_service.py",
 ]
 
@@ -108,16 +102,10 @@ PROJECT_PKGS = {
     "app",
     "config",
     "core",
-    "retrieval",
+    "rag",
     "services",
-    "indexing",
     "scripts",
     "templates",
-    "table_extractor",
-    "rag",
-    "rag_eval_cache",
-    "retrieve",
-    "source_preview_service",
     "tests",
 }
 

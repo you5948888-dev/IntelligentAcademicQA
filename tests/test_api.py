@@ -46,7 +46,7 @@ class TestChatStreamValidation:
         assert str(chat_api.MAX_QUERY_LENGTH) in resp.json()["detail"]
 
     def test_query_at_limit_is_accepted(self, client, monkeypatch):
-        monkeypatch.setattr("rag_eval_cache.invoke_rag", _fake_invoke_rag())
+        monkeypatch.setattr("rag.eval_cache.invoke_rag", _fake_invoke_rag())
         resp = client.post("/chat/stream", json={"query": "问" * chat_api.MAX_QUERY_LENGTH})
         assert resp.status_code == 200
 
@@ -84,7 +84,7 @@ def _fake_invoke_rag(calls=None):
 class TestChatStreamSuccess:
     def test_streams_chunks_with_default_conversation_id(self, client, monkeypatch):
         calls = []
-        monkeypatch.setattr("rag_eval_cache.invoke_rag", _fake_invoke_rag(calls))
+        monkeypatch.setattr("rag.eval_cache.invoke_rag", _fake_invoke_rag(calls))
 
         resp = client.post("/chat/stream", json={"query": "学分要求"})
 
@@ -95,7 +95,7 @@ class TestChatStreamSuccess:
 
     def test_history_comes_from_conversation_memory(self, client, monkeypatch):
         calls = []
-        monkeypatch.setattr("rag_eval_cache.invoke_rag", _fake_invoke_rag(calls))
+        monkeypatch.setattr("rag.eval_cache.invoke_rag", _fake_invoke_rag(calls))
         chat_api.conversation_memory.record_turn(8, "上一轮问题", "上一轮回答")
 
         client.post("/chat/stream", json={"query": "追问", "conversation_id": 8})

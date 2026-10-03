@@ -1,4 +1,4 @@
-"""retrieval/pipeline.py RAG 检索与生成主流程确定性单测。
+"""rag/retrieval/pipeline.py RAG 检索与生成主流程确定性单测。
 
 检索原语（改写/意图/向量库/多路召回/重排）全部桩注入：不连 Chroma、不调模型、
 不加载 reranker，只验证主流程的编排逻辑与分支收敛。
@@ -11,7 +11,7 @@ import pytest
 from langchain_core.documents import Document
 from langchain_core.runnables import RunnableLambda
 
-from retrieval import intent, pipeline, query_expansion, search
+from rag.retrieval import intent, pipeline, query_expansion, search
 
 # 主流程每一处外部调用对应的真实函数：用于校验调用参数与真实签名一致。
 REAL_FUNCTIONS = {

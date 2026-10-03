@@ -6,8 +6,8 @@ import uuid
 
 from langchain_core.documents import Document
 
-from retrieval.cache_manager import LayeredTTLCache, build_cache_key
-from retrieval.formatting import (
+from rag.retrieval.cache_manager import LayeredTTLCache, build_cache_key
+from rag.retrieval.formatting import (
     build_debug_payload,
     build_source_summary,
     extract_sources,

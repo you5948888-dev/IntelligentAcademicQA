@@ -23,7 +23,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 try:
-    from retrieval.search import advanced_hybrid_search, fetch_documents, get_vectorstore
+    from rag.retrieval.search import advanced_hybrid_search, fetch_documents, get_vectorstore
 except Exception as exc:  # noqa: BLE001 - 依赖/模型缺失时的友好提示
     print(f"[SKIP] 检索自检无法运行：{exc}")
     raise SystemExit(0) from None

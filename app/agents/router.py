@@ -181,7 +181,7 @@ class AgentRouter:
     def get_execution_plan(cls, query: str) -> Dict[str, Any]:
         """生成本次问答的执行计划。
 
-        主问答链路（rag_eval_cache.invoke_rag）只依赖这里的 use_agents 决定走
+        主问答链路（rag.eval_cache.invoke_rag）只依赖这里的 use_agents 决定走
         纯 RAG 生成还是多智能体，因此这是「多智能体开关」在主链路上的唯一判据。
 
         Args:

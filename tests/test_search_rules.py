@@ -1,6 +1,6 @@
 """检索融合/加分/过滤的纯规则单测（无向量库、无模型，完全确定性）。
 
-锁定 `retrieval/search.py` 中不依赖 Chroma/文案语料的关键逻辑：
+锁定 `rag/retrieval/search.py` 中不依赖 Chroma/文案语料的关键逻辑：
 BM25 分词、去重签名、范围过滤、意图提示、元数据/字段加分、对比查询构造、
 均衡选择与混合候选的缓存序列化往返。
 """
@@ -8,8 +8,8 @@ BM25 分词、去重签名、范围过滤、意图提示、元数据/字段加�
 import pytest
 from langchain_core.documents import Document
 
-from retrieval.constants import MAJOR_KEYWORD_MAP
-from retrieval.search import (
+from rag.retrieval.constants import MAJOR_KEYWORD_MAP
+from rag.retrieval.search import (
     balanced_comparison_selection,
     build_comparison_queries,
     deduplicate_documents,

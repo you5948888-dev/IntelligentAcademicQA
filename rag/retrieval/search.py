@@ -17,7 +17,7 @@ from langchain_chroma import Chroma
 from langchain_core.documents import Document
 from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
-from indexing import get_embedding_model
+from rag.indexing import get_embedding_model
 
 from .cache_manager import (
     HYBRID_RESULT_CACHE,

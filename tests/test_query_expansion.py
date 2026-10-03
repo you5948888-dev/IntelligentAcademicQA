@@ -1,6 +1,6 @@
 """查询改写与扩展的纯规则单测（无 LLM、确定性）。"""
 
-from retrieval.query_expansion import (
+from rag.retrieval.query_expansion import (
     generate_hyde_document,
     generate_hyde_document_cached,
     generate_multi_queries,
@@ -37,7 +37,7 @@ class TestMultiQueryRules:
 class TestRephraseFallback:
     def test_fallback_returns_normalized_query(self):
         # 非 Runnable 的 llm 应优雅回退到原始问题，而非抛异常。
-        from retrieval.intent import normalize_query
+        from rag.retrieval.intent import normalize_query
 
         data = {
             "query": "  它的学分   要求  ",
@@ -46,7 +46,7 @@ class TestRephraseFallback:
         assert rephrase_query(data, object()) == normalize_query(data["query"])
 
     def test_cached_fallback(self):
-        from retrieval.cache_manager import QUERY_REWRITE_CACHE
+        from rag.retrieval.cache_manager import QUERY_REWRITE_CACHE
 
         try:
             data = {"query": "毕业论文要求", "history": []}

@@ -108,7 +108,7 @@ async def upload_documents(files: list[UploadFile] = File(...)):
     if not files:
         return _error_json("请至少上传一个文件")
 
-    from indexing import ensure_directories
+    from rag.indexing import ensure_directories
 
     from ..services.knowledge_base_service import KnowledgeBaseService
 
@@ -202,7 +202,7 @@ async def clear_history(conversation_id: int | None = None):
     if conversation_id is None:
         conversation_memory.clear_all()
         try:
-            from rag_eval_cache import chat_history
+            from rag.eval_cache import chat_history
 
             chat_history.clear()
         except Exception:
@@ -218,7 +218,7 @@ async def source_preview(payload: SourcePreviewRequest):
     """根据检索结果中的文件路径与页码展示原文。"""
 
     try:
-        from source_preview_service import load_source_preview_payload
+        from rag.source_preview import load_source_preview_payload
 
         return JSONResponse(
             load_source_preview_payload(payload.file_path, payload.page, payload.source_file)
@@ -240,7 +240,7 @@ def _reset_retrieval_caches() -> None:
     """清空分层检索缓存，避免继续命中旧知识库结果。"""
 
     try:
-        from retrieve import reset_retrieval_caches
+        from rag.retrieve import reset_retrieval_caches
 
         reset_retrieval_caches()
     except Exception:
@@ -275,7 +275,7 @@ def render_retrieval_cache_metrics(cache_stats: dict) -> str:
 async def cache_stats():
     """查看各层检索缓存命中率。"""
 
-    from retrieve import get_retrieval_cache_stats
+    from rag.retrieve import get_retrieval_cache_stats
 
     return JSONResponse({"status": "success", "cache_stats": get_retrieval_cache_stats()})
 
@@ -292,7 +292,7 @@ async def clear_cache():
 async def metrics():
     """Prometheus 文本格式指标，含请求/LLM/工具指标与各层检索缓存命中率。"""
 
-    from retrieve import get_retrieval_cache_stats
+    from rag.retrieve import get_retrieval_cache_stats
 
     body = (
         get_metrics() + b"\n" + render_retrieval_cache_metrics(get_retrieval_cache_stats()).encode()

@@ -2,7 +2,7 @@
 
 import pytest
 
-from retrieval.intent import (
+from rag.retrieval.intent import (
     apply_program_scope_filter,
     classify_intent,
     extract_json_block,
@@ -15,7 +15,7 @@ from retrieval.intent import (
 
 def test_normalize_query_collapses_whitespace():
     """连续空白/首尾空格归一化，保证同义问题的缓存键一致。"""
-    from retrieval.cache_manager import build_cache_key
+    from rag.retrieval.cache_manager import build_cache_key
 
     assert normalize_query("  人工智能  专业  ") == "人工智能 专业"
     assert normalize_query(None) == ""

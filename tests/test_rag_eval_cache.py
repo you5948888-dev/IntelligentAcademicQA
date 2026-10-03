@@ -1,4 +1,4 @@
-"""rag_eval_cache.invoke_rag 主问答链路确定性单测。
+"""rag.eval_cache.invoke_rag 主问答链路确定性单测。
 
 重点验证「多智能体开关」在主请求链路上真实生效：
 - use_agents=False 走纯 RAG 生成链，use_agents=True 走多智能体
@@ -13,7 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 
-import rag_eval_cache
+import rag.eval_cache as rag_eval_cache
 from app.agents.router import AgentRouter
 from app.memory.conversation_memory import ConversationMemory
 from app.services.qa_service import QAService

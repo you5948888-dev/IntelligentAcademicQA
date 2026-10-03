@@ -46,7 +46,7 @@ def main() -> int:
     args = parser.parse_args()
 
     try:
-        from retrieve import retrieve_documents
+        from rag.retrieve import retrieve_documents
     except Exception as exc:  # noqa: BLE001 - 依赖/模型缺失时友好提示
         print(f"[SKIP] 检索质量基准无法运行：{exc}")
         return 0

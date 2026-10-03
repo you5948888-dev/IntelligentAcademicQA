@@ -2,7 +2,7 @@
 
 import time
 
-from retrieval.timing import StageTimer
+from rag.retrieval.timing import StageTimer
 
 
 def test_stage_timer_records_marks():

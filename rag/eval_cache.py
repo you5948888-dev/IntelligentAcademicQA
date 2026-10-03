@@ -13,8 +13,8 @@ from collections.abc import Iterator
 from typing import Any
 
 from app.core.logger import get_logger
-from retrieval.formatting import format_docs
-from retrieve import get_llm, get_rag_chain, retrieve_documents
+from rag.retrieval.formatting import format_docs
+from rag.retrieve import get_llm, get_rag_chain, retrieve_documents
 
 logger = get_logger("rag.eval_cache")
 

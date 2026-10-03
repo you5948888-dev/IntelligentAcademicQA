@@ -22,7 +22,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 try:
-    from rag_eval_cache import (
+    from rag.eval_cache import (
         DEBUG_END,
         DEBUG_START,
         SOURCES_END,

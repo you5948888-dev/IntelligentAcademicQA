@@ -14,7 +14,7 @@ from pathlib import Path
 from threading import Lock
 from typing import Any
 
-BASE_DIR = Path(__file__).resolve().parent.parent
+BASE_DIR = Path(__file__).resolve().parent.parent.parent
 VECTORSTORE_DIR = BASE_DIR / "vectorstore"
 CACHE_DIR = BASE_DIR / ".cache" / "retrieval"
 

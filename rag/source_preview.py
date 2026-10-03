@@ -10,7 +10,7 @@ from pathlib import Path
 import pdfplumber
 from fastapi import HTTPException
 
-from indexing import KNOWLEDGE_BASE_DIR, load_single_document
+from rag.indexing import KNOWLEDGE_BASE_DIR, load_single_document
 
 
 def ensure_safe_source_path(path_text: str) -> Path:

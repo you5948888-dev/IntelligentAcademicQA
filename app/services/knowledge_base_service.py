@@ -650,7 +650,7 @@ class KnowledgeBaseService:
         刻意保留成独立方法：真实 embedding 依赖本地 BGE 模型，单测通过替换本方法
         保持确定性，不引入模型和 Chroma 依赖。
         """
-        from indexing import ingest_uploaded_files
+        from rag.indexing import ingest_uploaded_files
 
         stats = ingest_uploaded_files([file_path], extra_metadata=extra_metadata)
         return int(stats.get("document_count") or 0)
@@ -661,7 +661,7 @@ class KnowledgeBaseService:
         if not source_file:
             return 0
         try:
-            from indexing import remove_documents_by_source
+            from rag.indexing import remove_documents_by_source
 
             removed = remove_documents_by_source(source_file)
         except Exception as exc:
@@ -676,7 +676,7 @@ class KnowledgeBaseService:
     def _clear_vectorstore(cls) -> int:
         """清空向量库全部切块，返回清理条数。"""
         try:
-            from indexing import clear_vectorstore
+            from rag.indexing import clear_vectorstore
 
             return clear_vectorstore()
         except Exception as exc:
@@ -687,7 +687,7 @@ class KnowledgeBaseService:
     def _backfill_chunk_counts(cls) -> Dict[str, int]:
         """用向量库的真实切块数回填文档表，替换掉历史遗留的估算值。"""
         try:
-            from indexing import count_chunks_by_source
+            from rag.indexing import count_chunks_by_source
 
             counts = count_chunks_by_source()
         except Exception as exc:
@@ -715,7 +715,7 @@ class KnowledgeBaseService:
         上传文件（knowledge_base/uploads）在目录里看不出用户选择过的学院/专业，
         因此按文档表登记的信息逐个覆盖元数据；每次重建还顺带清掉已删除文档的残留向量。
         """
-        from indexing import KNOWLEDGE_BASE_DIR, SUPPORTED_EXTENSIONS
+        from rag.indexing import KNOWLEDGE_BASE_DIR, SUPPORTED_EXTENSIONS
 
         files = [
             path
@@ -757,7 +757,7 @@ class KnowledgeBaseService:
             return result
 
         try:
-            from indexing import ingest_uploaded_files
+            from rag.indexing import ingest_uploaded_files
 
             stats = ingest_uploaded_files(files, extra_metadata=resolve_metadata)
             result["indexed_files"] = len(stats.get("uploaded_files") or [])

@@ -54,4 +54,4 @@ show_missing = true
 skip_covered = true
 
 [tool.setuptools.packages.find]
-include = ["app*", "retrieval*", "services*"]
+include = ["app*", "rag*", "services*"]

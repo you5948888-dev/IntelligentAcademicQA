@@ -1,6 +1,6 @@
 from pathlib import Path
 
-BASE_DIR = Path(__file__).resolve().parent.parent
+BASE_DIR = Path(__file__).resolve().parent.parent.parent
 RERANKER_MODEL_DIR = BASE_DIR / "bge-reranker-base"
 VECTORSTORE_DIR = BASE_DIR / "vectorstore"
 

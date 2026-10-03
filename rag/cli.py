@@ -1,6 +1,6 @@
 import asyncio
 
-from rag_eval_cache import chat_history, invoke_rag
+from rag.eval_cache import chat_history, invoke_rag
 
 
 async def demo():

@@ -55,7 +55,7 @@ jobs:
 
       - name: Run tests with coverage
         run: |
-          python -m pytest -q --tb=short --cov=app --cov=retrieval --cov-report=term-missing
+          python -m pytest -q --tb=short --cov=app --cov=rag --cov-report=term-missing
 
       - name: Summary
         run: |
