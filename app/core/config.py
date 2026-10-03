@@ -20,7 +20,7 @@ class ConfigFactory:
 
     使用示例：
         # 初始化配置
-        config = ConfigFactory.load("config.yaml")
+        config = ConfigFactory.load("config/config.yaml")
 
         # 获取配置值
         db_host = config.get("database.host", "localhost")
@@ -42,7 +42,7 @@ class ConfigFactory:
     @classmethod
     def load(
         cls,
-        config_path: str = "config.yaml",
+        config_path: str = "config/config.yaml",
         env_file: str = ".env",
         override_env: bool = True,
     ) -> "ConfigFactory":
