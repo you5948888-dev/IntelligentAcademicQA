@@ -92,6 +92,10 @@ class DatabaseFactory:
         if cls._engine is None:
             raise RuntimeError("数据库未初始化，请先调用 initialize()")
 
+        # 模型模块是按需惰性导入的；若调用方尚未触发导入，Base.metadata 为空，
+        # create_all 会静默创建 0 张表。这里显式确保模型已注册。
+        import app.models  # noqa: F401
+
         Base.metadata.create_all(cls._engine)
         logger.info("数据库表创建完成")
 
