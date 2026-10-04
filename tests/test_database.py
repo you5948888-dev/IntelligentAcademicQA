@@ -1,7 +1,7 @@
 """core/database.py 数据库工厂（初始化、建表、会话、作用域事务、关闭）确定性单测。"""
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import inspect, text
 from sqlalchemy.orm import Session
 
 from app.core.database import DatabaseFactory, get_db_session, init_database
@@ -58,6 +58,10 @@ class TestSchema:
     def test_create_tables_ok(self, tmp_path, reset_factory):
         DatabaseFactory.initialize(_sqlite_url(tmp_path))
         DatabaseFactory.create_tables()  # 不抛异常即为成功
+        # 模型模块是惰性导入的，create_tables 必须自行确保模型已注册，
+        # 否则会静默建 0 张表（历史缺陷）：这里直接校验物理表是否落地。
+        tables = set(inspect(DatabaseFactory.get_engine()).get_table_names())
+        assert {"users", "conversations", "messages", "documents", "feedbacks"} <= tables
 
 
 class TestSession:
