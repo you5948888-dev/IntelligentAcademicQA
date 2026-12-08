@@ -70,6 +70,10 @@ def _make_client(config) -> TestClient:
     def ok():
         return {"ok": True}
 
+    @app.get("/other")
+    def other():
+        return {"ok": True}
+
     register_rate_limit(app, config=config)
     return TestClient(app, raise_server_exceptions=False)
 
@@ -93,6 +97,15 @@ class TestRateLimitMiddleware:
         assert blocking.status_code == 429
         assert blocking.headers["X-RateLimit-Limit"] == "2"
         assert blocking.headers.get("Retry-After")
+
+    def test_paths_have_isolated_quotas(self):
+        """同一来源访问不同路径时，各自独立计数，避免页面请求挤占问答配额。"""
+        client = _make_client(
+            {"enabled": True, "default_limit": 1, "default_window": 60, "path_limits": {}}
+        )
+        assert client.get("/ok").status_code == 200
+        assert client.get("/ok").status_code == 429
+        assert client.get("/other").status_code == 200
 
     def test_disabled_passes_through(self):
         client = _make_client({"enabled": False, "default_limit": 0, "path_limits": {}})

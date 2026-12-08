@@ -126,11 +126,10 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         if not self.enabled:
             return await call_next(request)
 
-        # 获取限流键
-        key = self._get_rate_limit_key(request)
-
-        # 获取限流配置
+        # 获取限流键：按「来源 + 路径」分桶。若只按来源聚合，页面/接口的正常浏览
+        # 请求会共同消耗单一路径的配额，导致首次提问就命中 /chat/stream 的 429。
         path = request.url.path
+        key = f"{self._get_rate_limit_key(request)}:{path}"
         limit_config = self.path_limits.get(
             path,
             {
